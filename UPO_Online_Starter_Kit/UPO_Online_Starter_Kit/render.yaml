@@ -4,6 +4,7 @@ services:
     runtime: node
     plan: free
     region: singapore
+    rootDir: UPO_Online_Starter_Kit/UPO_Online_Starter_Kit
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /api/health
