@@ -1,0 +1,14 @@
+UPO 12.9.0 – STATIC TEST REPORT
+
+PASS – Based on UPO 12.8.4 Football Player Expansion archive.
+PASS – Existing CSV and JSON card databases retained; 396 cards / 396 unique IDs / 12 Limited.
+PASS – Two distinct one-time gift IDs present.
+PASS – Gift 1 adds +1,000 Coins, +1 Diamond and one random Pokémon card directly to collection; no pack-open counters are changed.
+PASS – Gift 2 increments saved Premium Ticket inventory by one.
+PASS – Ticket action is rendered for all six pack themes and opens exactly one Premium pack for the selected theme without charging Coins.
+PASS – One redeem input remains; CUOITUANVUIVE grants +2 Diamonds once.
+PASS – Redeem input is not disabled after successful claim during the active weekend; repeated successful claim is rejected.
+PASS – Weekend claim/redeem markers and ticket balance are persisted in UPO save and backup import.
+PASS – Existing 12.8.4 server.js, LAN files, tournaments.v10.json compatibility and existing feature code preserved.
+PASS – HTML IDs unique; JavaScript syntax checks pass; ZIP integrity pass.
+LIMITATION – Browser UI, real audio and multi-device LAN sessions were not exercised in a live browser in this environment.

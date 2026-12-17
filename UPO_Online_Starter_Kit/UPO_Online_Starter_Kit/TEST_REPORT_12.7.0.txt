@@ -1,0 +1,30 @@
+ULTIMATE PACK OPENER 12.7.0 — TEST REPORT
+
+PASS — STATIC / DATA
+- Inline JavaScript passes Node.js syntax check.
+- HTML parsed; no duplicate element IDs.
+- Event panel controls exist: Gift Center, Redeem Code, Coin Shop, Diamond Shop, Event Missions, event set.
+- Original card database CSV remains byte-for-byte identical to 12.4.4: 394 rows, 6 topics.
+- Original card database JSON remains byte-for-byte identical to 12.4.4.
+- server.js, start_wifi_windows.bat and Dockerfile remain byte-for-byte identical to 12.4.4.
+- Existing save key ultimatePackOpener_v12 remains present.
+- Tournament integration and tournaments.v10.json behavior are preserved by keeping server.js unchanged.
+- Five separate Teacher's Day event card definitions added; core 394-card database is not modified.
+
+PASS — EVENT LOGIC HARNESS (mock DOM, test date 2026-11-20)
+- Event is active on 20/11/2026.
+- Daily gift grants 600 Coins + 5 Diamonds; duplicate daily claim grants nothing.
+- mã sự kiện đang hoạt động grants 1,000 Coins + 15 Diamonds; duplicate redemption grants nothing.
+- Coin Shop purchase: 10 Diamonds costs 10,000 Coins.
+- Event mission open20 grants 800 Coins + 8 Diamonds when its progress reaches 20.
+- Teacher's Day Pack ×5 costs 288 Diamonds and fills five distinct event Limited cards if not owned.
+- After the set is complete, another event pack can grant duplicates.
+- Event Limited cards carry eventId and are separate from the 394 core cards.
+
+PASS — ARCHIVE
+- ZIP archive integrity checked with unzip -t.
+
+NOT TESTED
+- Visual layout and responsive behavior in a real desktop/mobile browser.
+- PvP, Co-op and Player Trading LAN communication between separate physical devices.
+- Actual player save/restore on the user's own device.

@@ -1,0 +1,7 @@
+UPO 12.8.4 – FOOTBALL PLAYER EXPANSION
+- Added Marc Cucurella to Football Pack as Rare (FOO-065).
+- Added Manuel Neuer to Football Pack as Legendary (FOO-066).
+- Football Pack increased from 64 to 66 cards; total base cards increased from 394 to 396. All six packs now contain 66 cards.
+- Rarity drop rates, Pity, Premium pricing and POWER cap 400 unchanged.
+- All 394 previous cards and 12 Limited cards preserved.
+- Culture Day, Player Profile, Sound Settings, Gift Center, Redeem, LAN, PvP, Co-op, Boss Raid, Tournament, Evolution, Trading, search, album and saves retained.

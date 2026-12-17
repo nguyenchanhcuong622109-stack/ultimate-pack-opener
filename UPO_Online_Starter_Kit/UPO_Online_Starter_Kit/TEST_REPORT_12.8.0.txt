@@ -1,0 +1,24 @@
+UPO 12.8.0 — STATIC VALIDATION REPORT
+
+PASS
+- HTML parsed successfully.
+- Inline JavaScript passes Node.js syntax check.
+- No duplicate HTML IDs detected (285 IDs).
+- Culture Day panel, gift, redeem entry, Culture Shop, mission list, profile popup and settings popup are present.
+- Culture redeem code does not appear in visible Culture Day panel text.
+- Original CSV database remains 394 rows; this build does not add or delete rows in the base CSV.
+- Existing server.js, card CSV/JSON, LAN setup files, existing changelogs and test reports are carried forward from UPO 12.7.2.
+- Save key ultimatePackOpener_v12 is preserved; culture/profile/settings data are added as backward-compatible state properties.
+- Culture Day event window is 24/11/2026 through 29/11/2026 inclusive.
+- Gift reward: 1,000 Coins + 2 Diamonds, once.
+- Culture redeem reward: 5 Diamonds + one random Mythic card added directly to collection, not a pack; once per local browser/save marker.
+- Culture Coins are earned through event missions, spent on Dong Son Legacy, and cleared after the event end date.
+- Đông Sơn Legacy is a separate event collection card, Limited, POWER 390, and is not inserted into the 394-card base CSV.
+- Player Profile has avatar/name/frame/title/stats and up to 3 profile showcase slots.
+- Settings contains music, SFX, pack sound, mute-all and volume controls; sound is synthesized locally with Web Audio API.
+
+LIMITATIONS
+- Browser launch/UI interaction could not be completed in this environment because Chromium navigation is blocked by the environment's administrator policy.
+- LAN PvP, Co-op, Trading and Tournament were not exercised in a real two-device session.
+- Redeem anti-repeat markers are local-browser/save based; this single-file client does not provide account-wide server-side redemption security. A determined user can inspect client JavaScript.
+- Background audio requires a user interaction because of browser autoplay restrictions.

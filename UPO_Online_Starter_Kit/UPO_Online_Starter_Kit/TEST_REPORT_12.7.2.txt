@@ -1,0 +1,12 @@
+UPO 12.7.2 — TEST REPORT
+
+PASS: HTML/JavaScript syntax parse.
+PASS: Redeem Center initial copy contains no literal promotional code.
+PASS: Default status contains no literal promotional code.
+PASS: used-code status and success status contain no literal promotional code.
+PASS: one active code remains in the internal redemption map; reward remains 202 Coins + 6 Diamonds.
+PASS: case-insensitive input and one-time redemption marker are unchanged.
+PASS: Gift Center two rewards and other 12.7.1 event logic are unchanged.
+PASS: save key ultimatePackOpener_v12 and persistent redemption marker are unchanged.
+
+NOTE: The active code is still client-side in this standalone HTML application. This patch hides it from the normal player interface and bundled help text, but it is not server-secret against someone inspecting source code. Server-authoritative redemption would be needed for stronger secrecy and cross-device one-time enforcement.

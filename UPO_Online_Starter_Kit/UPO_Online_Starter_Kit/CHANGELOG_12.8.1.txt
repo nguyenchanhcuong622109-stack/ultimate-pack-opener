@@ -1,0 +1,10 @@
+ULTIMATE PACK OPENER 12.8.1 — PLAYER SERVICES REORGANIZATION
+
+- Di chuyển Gift Center, Redeem Center và Coin Shop ra khỏi các trang sự kiện.
+- Tạo khu vực PLAYER SERVICES riêng ngay dưới thanh Level/XP, phía trên các bảng sự kiện.
+- Gộp quà Teacher's Day và Culture Day vào cùng khu Gift Center nhưng vẫn giữ trạng thái, thời hạn và phần thưởng riêng.
+- Đặt ô Redeem Teacher's Day và Culture Day trong cùng Redeem Center; không hiển thị mã mẫu.
+- Coin Shop trở thành dịch vụ chung, không còn nằm bên trong Teacher's Day.
+- Diamond Shop Teacher's Day, Culture Shop, nhiệm vụ, collection và các nội dung sự kiện khác vẫn ở trang sự kiện tương ứng.
+- Giữ nguyên toàn bộ handler, ID DOM, save key ultimatePackOpener_v12 và dữ liệu hiện có.
+- Không thay đổi database thẻ hoặc phần thưởng của các gift/code.

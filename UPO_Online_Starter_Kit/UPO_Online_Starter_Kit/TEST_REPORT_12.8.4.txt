@@ -1,0 +1,10 @@
+UPO 12.8.4 – STATIC TEST REPORT
+PASS – Built from the exact UPO 12.8.3 Redeem Input Fix archive.
+PASS – Runtime DATA contains 6 packs × 66 cards = 396 cards.
+PASS – CSV and JSON contain 396 unique card IDs and 396 unique card names.
+PASS – Marc Cucurella (FOO-065) is Rare; Manuel Neuer (FOO-066) is Legendary.
+PASS – Existing 394 cards and 12 Limited cards retained.
+PASS – Rarity odds, Pity, Premium pricing and POWER cap 400 unchanged.
+PASS – Culture Day and Redeem UI markers retained.
+PASS – Server behavior unchanged except startup version/count banner.
+LIMITATION – Real browser UI and multi-device LAN interaction were not exercised.

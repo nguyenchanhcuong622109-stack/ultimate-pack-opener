@@ -1,0 +1,35 @@
+ULTIMATE PACK OPENER 12.7.0 — TEACHER'S DAY & DIAMOND FESTIVAL
+EVENT WINDOW: 20/11/2026–24/11/2026 (local device date)
+
+NEW EVENT SYSTEMS
+- Teacher's Day Event Hub with event status and 5-day schedule.
+- Gift Center: one daily free gift claim per event date (20–24 November).
+- Redeem Code: mã sự kiện đang hoạt động and UPOLAUNCH125; case-insensitive and one-time per save.
+- Diamonds currency persisted alongside Coins.
+- Coin Shop: buy 10 / 50 / 100 / 500 Diamonds with in-game Coins (no real-money purchase).
+- Diamond Shop: Teacher's Day Pack ×1 / ×5 / ×10 for Diamonds.
+- Five original Teacher's Day Limited event cards, awarded from the special event pack, with duplicate protection until the five-card event set is complete.
+- Event Missions: open 20 cards, open 100 cards, defeat one Solo Boss, win three Arena battles.
+- Event rewards and claims are stored in the existing UPO save object and carried by JSON Backup/Restore.
+
+REWARDS / PRICES
+- Daily gifts: 600–1,500 Coins and 5–12 Diamonds by date.
+- Redeem code rewards: Coins + Diamonds, each code can be redeemed once per save.
+- Coin Shop: 10💎/10,000 Coins; 50💎/45,000 Coins; 100💎/85,000 Coins; 500💎/400,000 Coins.
+- Diamond Shop Teacher's Day Pack: 60💎 each; ×5 saves 4%; ×10 saves 8%.
+
+PRESERVED FROM 12.4.4
+- 394 original cards across 6 packs, including 12 core Limited cards.
+- 11 rarity tiers and both Standard/Premium odds tables; no changes to pull odds or Pity thresholds.
+- Standard ×1/×5/×10 direct opening; Premium-only Pack Shop ×1/×5/×10.
+- Six card finish variants, POWER cap 400, Card Flip 2.0, Legendary+ Celebration.
+- Smart Search, Collection Album 2.0, Favorite/Lock, Boss Mastery, Showcase, Achievements.
+- Evolution Forge 10★, Card Skills, Player Trading LAN, PvP, Co-op, Tournament, Boss Raids.
+- NPC Trade, Exchange Shop, market, daily missions, Performance Mode, Save Protection, IndexedDB snapshots.
+- Existing save key ultimatePackOpener_v12 and tournaments.v10.json integration.
+- Existing server.js is carried forward unchanged.
+
+NOT CHANGED
+- The original 394-card database and 12 core Limited cards are unchanged.
+- Standard and Premium odds, Pity rules, pack prices and Boss systems are unchanged.
+- Event-only Limited cards are stored as an additional event set, separate from the 394 core cards and six core albums.

@@ -1,0 +1,30 @@
+ULTIMATE PACK OPENER 12.7.2 — TEST REPORT
+
+PASS — STATIC / DATA
+- Inline JavaScript syntax check: PASS (Node.js --check).
+- HTML parsed: 241 IDs, no duplicates.
+- Original database: 394 cards, 12 core Limited cards across 6 packs.
+- CSV and JSON databases are byte-for-byte unchanged from UPO 12.7.0.
+- server.js, start_wifi_windows.bat and Dockerfile are unchanged.
+- Existing save key ultimatePackOpener_v12 is retained.
+
+PASS — GIFT / CODE LOGIC HARNESS (mock DOM, event date 2026-11-20)
+- Gift Center renders exactly 2 gift entries.
+- New-player starter gift is manual and gives +100 Coins once; no automatic grant.
+- Legacy players who already received the previous automatic starter gift remain marked as claimed.
+- Teacher's Day gift gives +600 Coins, +5 Diamonds and exactly 1 random Rare card directly into the collection.
+- The Rare card is not a pack opening and does not increment pack-open count.
+- Teacher's Day gift repeat is blocked by save and persistent browser marker.
+- Migration: if 12.7.0 already granted the old 20/11 +600 Coins/+5 Diamonds gift, 12.7.2 adds only the missing Rare card without duplicating currency.
+- The only active redeem code is mã sự kiện đang hoạt động; case-insensitive; gives +202 Coins and +6 Diamonds.
+- Redeem repeat is blocked by save and persistent browser marker, including after save reset.
+- UPOLAUNCH125 and the old daily-gift schedule are absent from active HTML/logic.
+- Event Missions, Coin Shop, Diamond Shop and Teacher's Day event pack remain present.
+
+PASS — ARCHIVE
+- ZIP archive integrity check: PASS.
+
+NOT TESTED
+- Visual layout / responsive behavior in a real desktop/mobile browser.
+- PvP, Co-op and Player Trading LAN between physical devices.
+- Global redemption across different browser profiles: UPO has no global account identity service; the marker is browser-local and also saved in the backup.

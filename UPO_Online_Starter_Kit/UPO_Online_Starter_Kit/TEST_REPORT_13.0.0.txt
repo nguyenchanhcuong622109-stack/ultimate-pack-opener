@@ -1,0 +1,15 @@
+UPO 13.0.0 — STATIC TEST REPORT
+
+PASS — Built from the UPO 12.9.0 Weekend Burst package.
+PASS — Five navigation tabs present: Home, Packs, Collection, Battle, More.
+PASS — Mobile fixed bottom navigation and desktop sticky navigation CSS present.
+PASS — Four quick actions route to Packs, Collection, Battle, and More.
+PASS — More tab contains Player Services and four collapsible utility groups.
+PASS — Original 285 DOM IDs are all preserved; 13 new IDs were added; no duplicate IDs.
+PASS — All original gameplay scripts are byte-identical; one isolated navigation script was added.
+PASS — Save key ultimatePackOpener_v12 is unchanged.
+PASS — server.js, upo11_card_database.csv, upo11_card_database.json, and tournaments.v10.json are byte-identical to the source package where present.
+PASS — CSV database contains 396 rows.
+PASS — Node syntax check passed for both original scripts and the new navigation script.
+PASS — ZIP integrity test passed.
+LIMITATION — No live browser visual test, mobile-device test, or multi-device LAN session was run in this environment.

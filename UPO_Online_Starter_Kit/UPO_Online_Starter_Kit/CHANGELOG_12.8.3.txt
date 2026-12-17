@@ -1,0 +1,8 @@
+UPO 12.8.3 – REDEEM INPUT FIX
+
+- Fixed the Culture Day Redeem Center input being disabled immediately after a successful redemption.
+- The single Redeem input and Redeem button remain usable while the Culture Day event is active.
+- Players can type another code/text after redeeming; invalid entries show the normal invalid-code message.
+- WELCOMECULTUREDAY remains one-time: a successful reward cannot be claimed again on the same save/browser marker.
+- Event expiry still disables Redeem controls after 29/11/2026.
+- No rewards, card database, economy, profile, audio, server, or gameplay features were changed.

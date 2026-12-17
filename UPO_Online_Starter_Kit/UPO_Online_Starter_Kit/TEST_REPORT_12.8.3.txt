@@ -1,0 +1,13 @@
+UPO 12.8.3 – STATIC PATCH TEST REPORT
+
+PASS – Exact 12.8.2 source archive used as input.
+PASS – Redeem input disabled only when Culture Day is inactive.
+PASS – Redeem button disabled only when Culture Day is inactive.
+PASS – Successful redemption marker and one-time reward logic unchanged.
+PASS – Invalid text after redemption can still be entered and submitted.
+PASS – Culture Day end-date logic unchanged (29/11/2026 inclusive).
+PASS – Original server.js and card database files unchanged from 12.8.2 package.
+PASS – HTML JavaScript syntax checked with Node.js.
+PASS – Archive integrity tested.
+
+LIMITATION – Browser/UI interaction was not exercised in a real browser in this environment.

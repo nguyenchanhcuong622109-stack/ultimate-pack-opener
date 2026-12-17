@@ -1,0 +1,12 @@
+ULTIMATE PACK OPENER 12.8.0 — VIETNAM CULTURE DAY
+
+Culture Day 24/11/2026–29/11/2026
+- Giữ lại sự kiện Teacher's Day 20/11–24/11 trong ngày kết thúc; phần thưởng đã nhận giữ nguyên.
+- Thêm Culture Day Gift Center: 1.000 Xu + 2 Kim cương, nhận một lần.
+- Thêm Redeem Code Culture Day: mã Culture Day được công bố; thưởng 5 Kim cương + 1 thẻ Mythic ngẫu nhiên được thêm thẳng vào Album, không phải Pack; nhận một lần trên save/trình duyệt. Mã không hiển thị trong giao diện.
+- Thêm Culture Coins tạm thời, kiếm từ 3 nhiệm vụ, dùng để mua Đông Sơn Legacy Limited trong Culture Shop; số dư còn lại hết hạn sau 29/11/2026.
+- Thêm thẻ ĐÔNG SƠN LEGACY (Limited, POWER 390, Holographic) với mô tả/hoạt cảnh trống đồng Đông Sơn, mặt trời 14 tia và chim Lạc.
+- Thêm danh hiệu vĩnh viễn ĐẠI SỨ VĂN HÓA khi hoàn tất và nhận cả 3 nhiệm vụ Culture Day.
+- Thêm Player Profile 2.0: nút avatar ở góc trên bên phải, popup không cần cuộn; avatar, khung, tên, thống kê, danh hiệu và Showcase tối đa 3 thẻ.
+- Thêm Settings popup bên cạnh Profile; Sound Settings có nhạc nền tổng hợp, SFX, pack audio, mute và âm lượng. Âm thanh được tạo bằng Web Audio API.
+- Giữ nguyên save key ultimatePackOpener_v12, server LAN, database 394 thẻ nền, 12 Limited nền, gameplay và các hệ thống 12.7.2.

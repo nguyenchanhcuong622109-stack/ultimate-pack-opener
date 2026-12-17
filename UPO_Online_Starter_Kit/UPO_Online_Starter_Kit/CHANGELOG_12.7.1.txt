@@ -1,0 +1,36 @@
+ULTIMATE PACK OPENER 12.7.2 — GIFT CENTER & REDEEM CODE FIX
+EVENT WINDOW: 20/11/2026–24/11/2026 (local device date)
+
+GIFT CENTER — EXACTLY TWO GIFTS
+1. CHÚC MỪNG NGÀY NHÀ GIÁO VIỆT NAM:
+   - +600 Coins
+   - +5 Diamonds
+   - +1 random Rare card, added directly to the collection (not a pack; does not increase pack-open count)
+   - One-time claim; stored in the save and a persistent localStorage marker on the same browser.
+   - Migration: if a player already claimed the old 20/11 daily gift in 12.7.0, the patch preserves the 600 Coins + 5 Diamonds already received and adds only the missing random Rare card.
+2. QUÀ DÀNH CHO NGƯỜI BẮT ĐẦU:
+   - +100 Coins
+   - One-time starter gift. New players claim it manually in Gift Center.
+   - Compatibility: saves that already received the legacy automatic starter gift remain marked as claimed and cannot receive it twice.
+
+REDEEM CODE — EXACTLY ONE CODE
+- mã sự kiện đang hoạt động: +202 Coins and +6 Diamonds.
+- Case-insensitive input.
+- One-time redemption. Stored in the UPO save and a persistent localStorage marker so reset/restore on the same browser cannot redeem it again.
+- UPOLAUNCH125 and the previous extra event codes are removed from the active code list.
+
+PRESERVED FROM 12.7.0 / 12.4.4
+- Event missions, Coin Shop, Diamond Shop and the 5 Teacher's Day Limited cards.
+- 394 original cards across 6 packs, including 12 core Limited cards.
+- 11 rarity tiers and both Standard/Premium odds tables.
+- Standard ×1/×5/×10 direct opening; Premium-only Pack Shop ×1/×5/×10.
+- Six card finish variants, POWER cap 400, Card Flip 2.0, Legendary+ Celebration.
+- Smart Search, Collection Album 2.0, Favorite/Lock, Boss Mastery, Showcase, Achievements.
+- Evolution Forge 10★, Card Skills, Player Trading LAN, PvP, Co-op, Tournament, Boss Raids.
+- NPC Trade, Exchange Shop, market, daily missions, Performance Mode, Save Protection, IndexedDB snapshots.
+- Existing save key ultimatePackOpener_v12 and tournaments.v10.json integration.
+- Original card databases and server.js are unchanged.
+
+NOTES
+- Rare reward card is inserted directly into the collection and is not a pack opening.
+- Redeem one-time marker is local to this browser profile; UPO has no global player-account identity service.

@@ -1,0 +1,8 @@
+UPO 12.8.2 – SINGLE REDEEM FIELD PATCH
+
+- Removed the duplicate Teacher's Day code-entry panel from Player Services.
+- Kept one Redeem Center input only: Culture Day code entry.
+- Kept Culture Day code reward and one-time claim checks unchanged.
+- Kept Teacher's Day Gift Center records and claimed reward history; no second code input remains.
+- Preserved Culture Day event, Player Profile 2.0, Sound Settings, Culture Coins, Culture Shop, and Đông Sơn Legacy.
+- Preserved the 12.8.1 baseline databases, server files, save key, and existing game features.

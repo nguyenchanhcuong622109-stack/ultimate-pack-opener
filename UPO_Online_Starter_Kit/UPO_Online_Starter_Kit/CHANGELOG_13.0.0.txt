@@ -1,0 +1,22 @@
+ULTIMATE PACK OPENER 13.0.0 — COMPACT UI / MOBILE REVOLUTION
+
+GIAO DIỆN MỚI:
+- Thêm 5 tab điều hướng chính: HOME, PACKS, COLLECTION, BATTLE, MORE.
+- Thanh điều hướng sticky trên desktop và cố định dưới màn hình trên điện thoại; hỗ trợ safe-area.
+- Thêm khu Truy cập nhanh ở Home để nhảy đến Pack, Collection, Battle và More.
+- Gom Pack Selection + Premium Pack Shop vào PACKS.
+- Gom Collection Album, Smart Search, Evolution Forge và Exchange Shop vào COLLECTION.
+- Gom Boss Raid, Co-op, Arena, Tournament và PvP vào BATTLE.
+- Gom Gift Center, Redeem Center, Coin Shop và công cụ tài khoản vào MORE.
+- Các mục Backup, Chợ thẻ ngày, NPC Trade và Player Trading LAN được thu gọn theo accordion; mỗi lần mở một mục.
+- Giữ hai nút trên góc: Settings và Player Profile.
+- Tối ưu lưới thẻ 2 cột trên điện thoại, nút bấm cảm ứng và popup responsive.
+- Lưu tab đang dùng trong localStorage riêng, không thay đổi save game.
+
+BẢO TOÀN:
+- Giữ nguyên toàn bộ 396 thẻ, 12 Limited, database CSV/JSON, server.js, LAN setup và các hệ thống gameplay của UPO 12.9.0.
+- Không thay đổi tỷ lệ rơi, Pity, giá pack, phần thưởng, event/code, POWER cap hoặc logic chiến đấu.
+- Giữ save key ultimatePackOpener_v12 và tournaments.v10.json.
+
+LƯU Ý:
+- Đây là bản thay đổi giao diện/điều hướng; các khu vực ẩn theo tab vẫn giữ nguyên DOM và logic hiện có.

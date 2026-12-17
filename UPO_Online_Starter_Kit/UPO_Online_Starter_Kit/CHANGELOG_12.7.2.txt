@@ -1,0 +1,8 @@
+ULTIMATE PACK OPENER 12.7.2 — REDEEM UI PRIVACY PATCH
+
+- Gỡ tên mã và phần thưởng khỏi phần mô tả ban đầu của Redeem Center.
+- Trạng thái mặc định chỉ hướng dẫn nhập mã được công bố.
+- Trạng thái đã dùng và thông báo thành công không lặp lại tên mã.
+- Giữ nguyên ô nhập, kiểm tra mã, phần thưởng 202 Xu + 6 Kim cương và khóa nhận một lần.
+- Không thay đổi Gift Center, Diamond Shop, Event Missions, card database hoặc gameplay của 12.7.1.
+- Giữ nguyên khóa save và marker chống nhận lại hiện có.

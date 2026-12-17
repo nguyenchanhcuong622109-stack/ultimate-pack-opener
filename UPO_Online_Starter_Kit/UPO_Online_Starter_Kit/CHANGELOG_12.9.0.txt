@@ -1,0 +1,8 @@
+UPO 12.9.0 – WEEKEND BURST UPDATE
+- Added two one-time Weekend Burst Gift Center gifts for 12–13 Dec 2026.
+- Gift 1 grants 1,000 Coins, 1 Diamond and one random Pokémon card directly into the collection (not a pack).
+- Gift 2 grants one universal Premium Ticket.
+- Premium Ticket inventory is saved and can be used on any of the six themes to open one Premium pack (10 cards) without spending Coins.
+- Added one hidden-in-UI redeem code, CUOITUANVUIVE, rewarding 2 Diamonds once during the weekend.
+- Redeem input remains editable after a successful redemption; duplicate claims are rejected on submit.
+- Preserved all UPO 12.8.4 content, 396 base cards, 12 Limited cards, drop rates, Pity, POWER cap 400, LAN server, and existing saves.

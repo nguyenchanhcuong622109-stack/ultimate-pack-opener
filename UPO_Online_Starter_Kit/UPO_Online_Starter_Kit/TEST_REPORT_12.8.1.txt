@@ -1,0 +1,18 @@
+UPO 12.8.1 TEST REPORT — PLAYER SERVICES REORGANIZATION
+
+PASS — JavaScript syntax check (Node --check).
+PASS — HTML parsed; no duplicate DOM IDs.
+PASS — A single PLAYER SERVICES panel is present.
+PASS — Teacher's Day Gift Center and Redeem input moved outside Teacher's Day event panel.
+PASS — Culture Day Gift Center and Redeem input moved outside Culture Day event panel.
+PASS — Coin Shop moved outside both event panels.
+PASS — Original event Gift/Code logic functions remain present.
+PASS — Player Services click delegation handles Teacher's Day gift claims and Coin Shop purchases.
+PASS — Culture Day gift and Redeem controls retain their direct event handlers.
+PASS — Save key ultimatePackOpener_v12 preserved.
+PASS — Culture Day date window 24/11/2026–29/11/2026 preserved.
+PASS — Teacher's Day date window 20/11/2026–24/11/2026 preserved.
+PASS — Source CSV remains 394 card records.
+PASS — server.js, CSV, JSON database, package.json and LAN startup script are byte-identical to UPO 12.8.0.
+PASS — ZIP integrity test.
+NOT RUN — Visual browser test and multi-device LAN test were not available in this build environment.
