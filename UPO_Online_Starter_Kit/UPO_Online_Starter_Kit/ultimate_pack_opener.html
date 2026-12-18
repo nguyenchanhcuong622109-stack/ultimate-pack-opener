@@ -954,10 +954,31 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
 <section class="panel section player-services-panel" id="playerServicesPanel" aria-label="Trung tâm quà tặng, mã quà và cửa hàng xu">
   <div class="collectionhead"><h2>🎁 PLAYER SERVICES · TRUNG TÂM TIỆN ÍCH</h2><span class="achievement">GIFT CENTER · REDEEM · COIN SHOP</span></div>
   <p class="tiny player-services-intro">Quà tặng, mã nhận thưởng và cửa hàng Kim cương được đặt riêng tại đây, không còn nằm bên trong trang sự kiện. Mỗi quà/mã vẫn tuân theo thời hạn của sự kiện tương ứng.</p>
+  <section class="player-account-panel" id="playerAccountPanel">
+   <div class="collectionhead"><h3>🔐 UPO ACCOUNT · KẾT NỐI TÀI KHOẢN</h3><span class="achievement" id="playerAuthBadge">CHƯA ĐĂNG NHẬP</span></div>
+   <p class="tiny">Đăng nhập để nhận quà và Redeem Code do chủ server phát hành. Tiến trình local hiện tại vẫn được giữ nguyên.</p>
+   <div id="playerLoginFields" class="player-auth-fields">
+    <input id="playerAccountEmail" type="email" maxlength="254" autocomplete="username" placeholder="Email tài khoản UPO">
+    <input id="playerAccountPassword" type="password" maxlength="256" autocomplete="current-password" placeholder="Mật khẩu">
+    <button type="button" id="playerLoginButton">ĐĂNG NHẬP</button>
+    <button type="button" class="secondary" id="playerSignupButton">TẠO TÀI KHOẢN</button>
+   </div>
+   <div id="playerAccountControls" class="player-auth-fields" hidden>
+    <span class="player-account-email" id="playerAccountEmailLabel"></span>
+    <button type="button" id="playerSyncButton">🔄 ĐỒNG BỘ QUÀ</button>
+    <button type="button" class="secondary" id="playerLogoutButton">ĐĂNG XUẤT</button>
+   </div>
+   <div class="culture-status" id="playerAccountStatus" role="status" aria-live="polite">Đăng nhập để kết nối Gift Center và Redeem Center của nhà phát hành.</div>
+  </section>
   <div class="player-services-grid">
    <article class="player-service-card">
     <div class="collectionhead"><h3>🎁 GIFT CENTER</h3><span class="achievement">QUÀ SỰ KIỆN</span></div>
     <div class="player-service-stack">
+     <section class="player-service-subpanel">
+      <div class="player-service-subtitle">🌐 SERVER GIFTS · QUÀ TỪ NHÀ PHÁT HÀNH</div>
+      <p class="tiny">Quà do Admin tạo sẽ xuất hiện tại đây. Mỗi tài khoản chỉ nhận mỗi gói một lần.</p>
+      <div id="serverGiftList" class="teacher-gift-list"><div class="tiny">Đăng nhập tài khoản UPO để tải quà server.</div></div>
+     </section>
      <section class="player-service-subpanel">
       <div class="player-service-subtitle">🌹 TEACHER'S DAY · 20/11–24/11</div>
       <p class="tiny">Hai phần quà Teacher's Day. Quà chưa nhận hết hạn khi sự kiện kết thúc.</p>
@@ -1140,11 +1161,11 @@ const $=id=>document.getElementById(id);
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 function eventToday(){try{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const v={};for(const x of p)if(x.type!=='literal')v[x.type]=x.value;return `${v.year}-${v.month}-${v.day}`;}catch{return today();}}
 const freshDaily=()=>({date:today(),opened:0,rare:0,sold:0,coopRuns:0,claimed:[]});
-const defaultState=()=>({coins:0,diamonds:0,premiumTickets:0,rival:{lastClaimDate:'',loginStreak:0,selectedCardIds:[]},weekend129:{claimedGifts:[],redeemed:false},event127:{claimedGifts:[],redeemedCodes:[],claimedMissions:[],baseline:null},culture2026:{cultureCoins:0,claimedGift:false,redeemed:false,claimedMissions:[],baseline:null,dongSonOwned:false,expired:false},profile:{name:'UPO PLAYER',avatar:'👑',frame:'classic',equippedTitle:'TÂN BINH',unlockedTitles:[],showcaseIds:[]},settings:{music:false,sfx:true,packAudio:true,muteAll:false,volume:65},starterGiftClaimed:false,evolutionCount:0,completedTradeCodes:[],coopBossWins:0,opened:0,xp:0,collection:[],pityLegend:0,pityMythic:0,bestPull:null,battles:0,wins:0,daily:freshDaily(),selectedPack:'pokemon',market:null,raid:null,bossRaids:null,selectedBoss:'pokemon',bossWins:0,tradeCount:0,exchangePoints:{pokemon:0,football:0,meme:0,basketball:0,anime_heroes:0,supercar:0},pvpStats:{wins:0,losses:0,draws:0,streak:0,bestStreak:0,rating:1000,history:[]}});
+const defaultState=()=>({coins:0,diamonds:0,premiumTickets:0,serverRewardReceipts:[],rival:{lastClaimDate:'',loginStreak:0,selectedCardIds:[]},weekend129:{claimedGifts:[],redeemed:false},event127:{claimedGifts:[],redeemedCodes:[],claimedMissions:[],baseline:null},culture2026:{cultureCoins:0,claimedGift:false,redeemed:false,claimedMissions:[],baseline:null,dongSonOwned:false,expired:false},profile:{name:'UPO PLAYER',avatar:'👑',frame:'classic',equippedTitle:'TÂN BINH',unlockedTitles:[],showcaseIds:[]},settings:{music:false,sfx:true,packAudio:true,muteAll:false,volume:65},starterGiftClaimed:false,evolutionCount:0,completedTradeCodes:[],coopBossWins:0,opened:0,xp:0,collection:[],pityLegend:0,pityMythic:0,bestPull:null,battles:0,wins:0,daily:freshDaily(),selectedPack:'pokemon',market:null,raid:null,bossRaids:null,selectedBoss:'pokemon',bossWins:0,tradeCount:0,exchangePoints:{pokemon:0,football:0,meme:0,basketball:0,anime_heroes:0,supercar:0},pvpStats:{wins:0,losses:0,draws:0,streak:0,bestStreak:0,rating:1000,history:[]}});
 let state=defaultState(),busy=false;
 function load(){
  const keys=['ultimatePackOpener_v12','ultimatePackOpener_v9','ultimatePackOpener_v8','ultimatePackOpener_v7','ultimatePackOpener_v5','ultimatePackOpener_v3'];
- for(const key of keys){try{const raw=localStorage.getItem(key);if(!raw)continue;const old=JSON.parse(raw);if(!old||typeof old!=='object'||!Array.isArray(old.collection))continue;state={...defaultState(),...old};state.diamonds=Math.max(0,Math.floor(Number(old.diamonds)||0));state.event127={...defaultState().event127,...(old.event127||{})};state.culture2026={...defaultState().culture2026,...(old.culture2026||{})};state.culture2026.claimedMissions=Array.isArray(state.culture2026.claimedMissions)?state.culture2026.claimedMissions:[];state.weekend129={...defaultState().weekend129,...(old.weekend129||{})};state.weekend129.claimedGifts=Array.isArray(state.weekend129.claimedGifts)?state.weekend129.claimedGifts:[];state.premiumTickets=Math.max(0,Math.floor(Number(old.premiumTickets)||0));state.profile={...defaultState().profile,...(old.profile||{})};state.profile.unlockedTitles=Array.isArray(state.profile.unlockedTitles)?state.profile.unlockedTitles:[];state.profile.showcaseIds=Array.isArray(state.profile.showcaseIds)?state.profile.showcaseIds.slice(0,3):[];state.settings={...defaultState().settings,...(old.settings||{})};state.collection=old.collection;state.collection.forEach(c=>{if(!c)return;c.power=Math.max(10,Math.min(MAX_POWER,Math.round(Number(c.power)||50)));if(!c.variant)c.variant='Normal';c.fav=!!c.fav;c.favorite=!!c.favorite;if(!Number.isInteger(c.starLevel))c.starLevel=1;c.starLevel=Math.max(1,Math.min(MAX_EVOLUTION,Number(c.starLevel)||1));if(!Number.isFinite(Number(c.basePower)))c.basePower=Math.max(10,Math.min(MAX_POWER,Math.round(Number(c.power)||50)));if(c.rarity==='Limited'&&Number(c.power)===400){c.power=MAX_POWER;c.basePower=MAX_POWER;}if(c.evolutionLevel==null)c.evolutionLevel=c.starLevel;});state.exchangePoints={...defaultState().exchangePoints,...(old.exchangePoints||{})};state.daily=old.daily&&old.daily.date===today()?old.daily:freshDaily();state.pvpStats={...defaultState().pvpStats,...(old.pvpStats||{})};if(!Array.isArray(state.pvpStats.history))state.pvpStats.history=[];return;}catch(e){console.warn('Save lỗi ở khóa '+key,e);}}
+ for(const key of keys){try{const raw=localStorage.getItem(key);if(!raw)continue;const old=JSON.parse(raw);if(!old||typeof old!=='object'||!Array.isArray(old.collection))continue;state={...defaultState(),...old};state.serverRewardReceipts=Array.isArray(old.serverRewardReceipts)?old.serverRewardReceipts.slice(-5000):[];state.diamonds=Math.max(0,Math.floor(Number(old.diamonds)||0));state.event127={...defaultState().event127,...(old.event127||{})};state.culture2026={...defaultState().culture2026,...(old.culture2026||{})};state.culture2026.claimedMissions=Array.isArray(state.culture2026.claimedMissions)?state.culture2026.claimedMissions:[];state.weekend129={...defaultState().weekend129,...(old.weekend129||{})};state.weekend129.claimedGifts=Array.isArray(state.weekend129.claimedGifts)?state.weekend129.claimedGifts:[];state.premiumTickets=Math.max(0,Math.floor(Number(old.premiumTickets)||0));state.profile={...defaultState().profile,...(old.profile||{})};state.profile.unlockedTitles=Array.isArray(state.profile.unlockedTitles)?state.profile.unlockedTitles:[];state.profile.showcaseIds=Array.isArray(state.profile.showcaseIds)?state.profile.showcaseIds.slice(0,3):[];state.settings={...defaultState().settings,...(old.settings||{})};state.collection=old.collection;state.collection.forEach(c=>{if(!c)return;c.power=Math.max(10,Math.min(MAX_POWER,Math.round(Number(c.power)||50)));if(!c.variant)c.variant='Normal';c.fav=!!c.fav;c.favorite=!!c.favorite;if(!Number.isInteger(c.starLevel))c.starLevel=1;c.starLevel=Math.max(1,Math.min(MAX_EVOLUTION,Number(c.starLevel)||1));if(!Number.isFinite(Number(c.basePower)))c.basePower=Math.max(10,Math.min(MAX_POWER,Math.round(Number(c.power)||50)));if(c.rarity==='Limited'&&Number(c.power)===400){c.power=MAX_POWER;c.basePower=MAX_POWER;}if(c.evolutionLevel==null)c.evolutionLevel=c.starLevel;});state.exchangePoints={...defaultState().exchangePoints,...(old.exchangePoints||{})};state.daily=old.daily&&old.daily.date===today()?old.daily:freshDaily();state.pvpStats={...defaultState().pvpStats,...(old.pvpStats||{})};if(!Array.isArray(state.pvpStats.history))state.pvpStats.history=[];return;}catch(e){console.warn('Save lỗi ở khóa '+key,e);}}
 }
 const SAVE_VAULT_DB='upo_save_vault_12_3';let saveVaultPromise=null,saveVaultTimer=null;
 function openSaveVault(){if(!('indexedDB' in window))return Promise.resolve(null);if(saveVaultPromise)return saveVaultPromise;saveVaultPromise=new Promise((resolve,reject)=>{const req=indexedDB.open(SAVE_VAULT_DB,1);req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('snapshots'))db.createObjectStore('snapshots',{keyPath:'key'});};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error('IndexedDB không khả dụng'));});return saveVaultPromise;}
@@ -1541,7 +1562,199 @@ function redeemWeekend129Code(){ensureWeekend129State();const input=$('cultureCo
 function createDongSonLegacyCard(){return {id:(crypto.randomUUID?crypto.randomUUID():`culture-${Date.now()}-${Math.random()}`),cardId:'CULTURE-DONGSON-LEGACY',eventCardId:'CULTURE-DONGSON-LEGACY',eventId:'cultureday-2026',name:'ĐÔNG SƠN LEGACY',emoji:'🥁',rarity:'Limited',pack:'VIETNAM CULTURE DAY',packKey:'culture_event',fav:true,favorite:false,power:390,basePower:390,starLevel:1,evolutionLevel:1,variant:'Holographic',description:'The Ancient Heritage · Di sản trống đồng Đông Sơn, mặt trời 14 tia và họa tiết chim Lạc.',visualMotif:'Mặt trời 14 tia tỏa sáng trên trống đồng; chim Lạc và hoa văn hình học chuyển động theo vòng tròn.',animationId:'UPO-CULTURE-DONGSON-LEGACY',animationScene:'Màn hình tối dần trong ánh đồng cổ. Mặt trống đồng hiện ra, mặt trời 14 tia bừng sáng, những họa tiết chim Lạc xoay vòng quanh trống trước khi thẻ ĐÔNG SƠN LEGACY lật ra.',animationDurationMs:6500};}
 function buyDongSonLegacy(){ensureCultureEventState();if(!isCultureEventActive()){toast('Culture Shop chỉ mở từ 24/11 đến hết 29/11/2026.');return;}if(hasDongSonLegacy()){toast('Bạn đã sở hữu Đông Sơn Legacy.');return;}if(state.culture2026.cultureCoins<CULTURE_DONGSON_PRICE){toast(`Chưa đủ Culture Coins. Cần ${CULTURE_DONGSON_PRICE} 🥁.`);return;}if(!confirm(`Đổi ${CULTURE_DONGSON_PRICE} Culture Coins để nhận ĐÔNG SƠN LEGACY Limited?`))return;state.culture2026.cultureCoins-=CULTURE_DONGSON_PRICE;const card=createDongSonLegacyCard();state.collection.unshift(card);state.culture2026.dongSonOwned=true;playUpoSound('bronze');showApsCinematic(card);showPackCelebration(card);setNotice('🥁 ĐÔNG SƠN LEGACY đã được thêm trực tiếp vào Album.');toast('🇻🇳 Đã nhận ĐÔNG SƠN LEGACY Limited!');renderAll();save();}
 function claimCultureMission(id){ensureCultureEventState();if(!isCultureEventActive()){toast('Culture Missions đã đóng.');return;}const m=CULTURE_MISSIONS.find(x=>x.id===id);if(!m||state.culture2026.claimedMissions.includes(id)||cultureMissionProgress(m)<m.goal){toast('Nhiệm vụ chưa hoàn thành hoặc đã nhận.');return;}state.culture2026.claimedMissions.push(id);state.culture2026.cultureCoins+=m.reward;playUpoSound('reward');toast(`🥁 ${m.title}: +${m.reward} Culture Coins!`);const allDone=CULTURE_MISSIONS.every(x=>state.culture2026.claimedMissions.includes(x.id));if(allDone&&!state.profile.unlockedTitles.includes('ĐẠI SỨ VĂN HÓA')){state.profile.unlockedTitles.push('ĐẠI SỨ VĂN HÓA');toast('🏅 Đã mở khóa danh hiệu ĐẠI SỨ VĂN HÓA!');}renderAll();save();}
-function setupCultureEvent(){$('cultureGiftClaim').addEventListener('click',claimCultureGift);$('cultureCodeRedeem').addEventListener('click',redeemWeekend129Code);$('cultureCodeInput').addEventListener('keydown',e=>{if(e.key==='Enter')redeemWeekend129Code();});$('buyDongSonLegacy').addEventListener('click',buyDongSonLegacy);$('cultureMissions').addEventListener('click',e=>{const b=e.target.closest('[data-culture-mission]');if(b)claimCultureMission(b.dataset.cultureMission);});}
+
+const PLAYER_SESSION_KEY='upo_player_auth_session_v1';
+let playerSession=null;
+function readPlayerSession(){
+ if(playerSession?.access_token)return playerSession;
+ try{const raw=sessionStorage.getItem(PLAYER_SESSION_KEY);const parsed=raw?JSON.parse(raw):null;if(parsed&&parsed.access_token){playerSession=parsed;return parsed;}}catch{}
+ return null;
+}
+function writePlayerSession(value){
+ playerSession=value;
+ try{sessionStorage.setItem(PLAYER_SESSION_KEY,JSON.stringify(value));}catch{}
+}
+function clearPlayerSession(){
+ playerSession=null;
+ try{sessionStorage.removeItem(PLAYER_SESSION_KEY);}catch{}
+}
+async function playerApiRequest(path,options={},retried=false){
+ const session=readPlayerSession();
+ if(!session?.access_token)throw new Error('Hãy đăng nhập tài khoản UPO trước.');
+ const headers={...(options.headers||{}),Authorization:'Bearer '+session.access_token};
+ let body=options.body;
+ if(body!==undefined&&typeof body!=='string'){headers['Content-Type']='application/json';body=JSON.stringify(body);}
+ let response=await fetch(path,{...options,headers,body,cache:'no-store'});
+ if(response.status===401&&!retried&&session.refresh_token){
+  const refresh=await fetch('/api/auth/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refresh_token:session.refresh_token}),cache:'no-store'});
+  const refreshData=await refresh.json().catch(()=>({}));
+  if(refresh.ok&&refreshData.access_token){writePlayerSession({...session,...refreshData});return playerApiRequest(path,options,true);}
+  clearPlayerSession();renderPlayerAccount();
+  throw new Error('Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.');
+ }
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(data.error||'Yêu cầu tới UPO Server thất bại.');
+ return data;
+}
+function renderPlayerAccount(){
+ const session=readPlayerSession(),logged=!!session?.access_token;
+ const badge=$('playerAuthBadge'),fields=$('playerLoginFields'),controls=$('playerAccountControls'),email=$('playerAccountEmailLabel');
+ if(badge)badge.textContent=logged?'ĐÃ KẾT NỐI':'CHƯA ĐĂNG NHẬP';
+ if(fields)fields.hidden=logged;
+ if(controls)controls.hidden=!logged;
+ if(email)email.textContent=session?.user?.email||'Tài khoản UPO đã đăng nhập';
+}
+function playerRewardText(rewards){
+ const r=rewards||{},parts=[];
+ const coins=Math.max(0,Number(r.coins)||0),diamonds=Math.max(0,Number(r.diamonds)||0),tickets=Math.max(0,Number(r.premium_tickets)||0);
+ if(coins)parts.push('🪙 '+money(coins)+' Xu');
+ if(diamonds)parts.push('💎 '+money(diamonds)+' Kim cương');
+ if(tickets)parts.push('🎟️ '+money(tickets)+' Vé Premium');
+ if(r.card)parts.push('🎴 '+String(r.card.name||r.card.card_id||'Thẻ được chọn')+' · '+String(r.card.rarity||''));
+ return parts.join(' · ')||'Phần thưởng UPO';
+}
+async function syncServerPlayerRewards(showNotice=true){
+ const data=await playerApiRequest('/api/player/sync');
+ const receipts=Array.isArray(data.receipts)?data.receipts:[];
+ const seen=new Set(Array.isArray(state.serverRewardReceipts)?state.serverRewardReceipts:[]);
+ let added=0,coins=0,diamonds=0,tickets=0,cards=0;
+ for(const receipt of receipts){
+  if(!receipt?.id||seen.has(receipt.id))continue;
+  const rewards=receipt.rewards||{};
+  const addCoins=Math.max(0,Math.floor(Number(rewards.coins)||0));
+  const addDiamonds=Math.max(0,Math.floor(Number(rewards.diamonds)||0));
+  const addTickets=Math.max(0,Math.floor(Number(rewards.premium_tickets)||0));
+  state.coins+=addCoins;state.diamonds+=addDiamonds;state.premiumTickets=(Number(state.premiumTickets)||0)+addTickets;
+  coins+=addCoins;diamonds+=addDiamonds;tickets+=addTickets;
+  const card=receipt.card_data;
+  if(card&&card.id&&!state.collection.some(existing=>existing&&existing.id===card.id)){
+   const normalized={...card,power:Math.max(10,Math.min(MAX_POWER,Math.round(Number(card.power)||50))),basePower:Math.max(10,Math.min(MAX_POWER,Math.round(Number(card.basePower)||Number(card.power)||50))),starLevel:Math.max(1,Math.min(MAX_EVOLUTION,Math.round(Number(card.starLevel)||1))),evolutionLevel:Math.max(1,Math.min(MAX_EVOLUTION,Math.round(Number(card.evolutionLevel)||Number(card.starLevel)||1))),variant:card.variant||'Normal',fav:!!card.fav,favorite:!!card.favorite};
+   state.collection.unshift(normalized);cards++;
+  }
+  seen.add(receipt.id);added++;
+ }
+ state.serverRewardReceipts=[...seen].slice(-5000);
+ if(added){save();renderAll();}
+ if(showNotice){
+  const total=added?('Đã đồng bộ '+added+' phần thưởng · +'+money(coins)+' Xu · +'+money(diamonds)+' 💎 · +'+money(tickets)+' Vé · '+cards+' thẻ mới.'):'Tài khoản đã đồng bộ. Không có phần thưởng mới.';
+  const status=$('playerAccountStatus');if(status)status.textContent='✅ '+total;
+  if(added)toast('🎁 '+total);
+ }
+ return {added,coins,diamonds,tickets,cards};
+}
+function renderServerGiftList(items){
+ const host=$('serverGiftList');if(!host)return;
+ host.replaceChildren();
+ if(!readPlayerSession()){
+  const note=document.createElement('p');note.className='tiny';note.textContent='Đăng nhập tài khoản UPO để xem và nhận quà từ Admin.';host.appendChild(note);return;
+ }
+ if(!Array.isArray(items)||!items.length){
+  const empty=document.createElement('p');empty.className='tiny';empty.textContent='Hiện chưa có gói quà server nào đang mở.';host.appendChild(empty);return;
+ }
+ items.forEach(item=>{
+  const row=document.createElement('div');row.className='server-gift-row';
+  const content=document.createElement('div');
+  const title=document.createElement('b');title.textContent='🎁 '+String(item.title||'Quà UPO');content.appendChild(title);
+  const reward=document.createElement('small');reward.textContent=playerRewardText(item.rewards);content.appendChild(reward);
+  if(item.message){const message=document.createElement('small');message.textContent=String(item.message);content.appendChild(message);}
+  const button=document.createElement('button');button.type='button';button.textContent=item.claimed?'✅ ĐÃ NHẬN':'NHẬN QUÀ';button.disabled=!!item.claimed;
+  button.addEventListener('click',()=>claimServerGift(item.id,button));
+  row.append(content,button);host.appendChild(row);
+ });
+}
+async function loadServerGifts(){
+ const host=$('serverGiftList');if(!host)return;
+ if(!readPlayerSession()){renderServerGiftList([]);return;}
+ try{const data=await playerApiRequest('/api/player/gifts');renderServerGiftList(data.items||[]);}
+ catch(error){host.replaceChildren();const note=document.createElement('p');note.className='tiny';note.textContent=error.message;host.appendChild(note);}
+}
+async function claimServerGift(giftId,button){
+ if(button)button.disabled=true;
+ try{
+  const data=await playerApiRequest('/api/player/gifts/claim',{method:'POST',body:{gift_id:giftId}});
+  await syncServerPlayerRewards(false);
+  const status=$('playerAccountStatus');if(status)status.textContent='🎁 Đã nhận quà server: '+playerRewardText(data.claim);
+  toast('🎁 Đã nhận quà từ nhà phát hành!');
+  await loadServerGifts();
+ }catch(error){
+  const status=$('playerAccountStatus');if(status)status.textContent='❌ '+error.message;
+  if(button)button.disabled=false;
+ }
+}
+async function redeemUnifiedCode(){
+ const input=$('cultureCodeInput'),status=$('cultureCodeStatus');
+ const code=String(input?.value||'').trim().toUpperCase();
+ if(!code){if(status)status.textContent='Hãy nhập Redeem Code trước.';return;}
+ if(!readPlayerSession()){if(status)status.textContent='🔐 Hãy đăng nhập tài khoản UPO để đổi mã do Admin phát hành.';return;}
+ try{
+  const data=await playerApiRequest('/api/player/redeem',{method:'POST',body:{code}});
+  input.value='';
+  await syncServerPlayerRewards(false);
+  if(status)status.textContent='✅ Đã đổi '+code+' · '+playerRewardText(data.claim);
+  toast('🎟️ Redeem Code thành công!');
+ }catch(error){if(status)status.textContent='❌ '+error.message;}
+}
+async function playerLogin(){
+ const email=$('playerAccountEmail').value.trim().toLowerCase(),password=$('playerAccountPassword').value;
+ const status=$('playerAccountStatus');
+ if(!email||!email.includes('@')||!password){status.textContent='Nhập email và mật khẩu để đăng nhập.';return;}
+ $('playerLoginButton').disabled=true;
+ try{
+  const response=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password}),cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||!data.access_token)throw new Error(data.error||'Không thể đăng nhập UPO.');
+  writePlayerSession(data);$('playerAccountPassword').value='';renderPlayerAccount();
+  status.textContent='✅ Đăng nhập thành công. Đang đồng bộ phần thưởng...';
+  await syncServerPlayerRewards(true);await loadServerGifts();
+ }catch(error){status.textContent='❌ '+error.message;}
+ finally{$('playerLoginButton').disabled=false;}
+}
+async function playerSignup(){
+ const email=$('playerAccountEmail').value.trim().toLowerCase(),password=$('playerAccountPassword').value;
+ const status=$('playerAccountStatus');
+ if(!email||!email.includes('@')||!password){status.textContent='Nhập email và mật khẩu để tạo tài khoản.';return;}
+ if(password.length<8){status.textContent='Mật khẩu cần ít nhất 8 ký tự.';return;}
+ $('playerSignupButton').disabled=true;
+ try{
+  const response=await fetch('/api/auth/signup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password}),cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'Không thể tạo tài khoản UPO.');
+  if(data.access_token){writePlayerSession(data);renderPlayerAccount();await syncServerPlayerRewards(true);await loadServerGifts();}
+  else status.textContent='✅ Đã tạo tài khoản. Hãy kiểm tra email để xác nhận, sau đó đăng nhập.';
+  $('playerAccountPassword').value='';
+ }catch(error){status.textContent='❌ '+error.message;}
+ finally{$('playerSignupButton').disabled=false;}
+}
+async function playerLogout(){
+ const session=readPlayerSession();
+ try{if(session?.access_token)await fetch('/api/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+session.access_token},cache:'no-store'});}catch{}
+ clearPlayerSession();renderPlayerAccount();renderServerGiftList([]);
+ $('playerAccountStatus').textContent='Đã đăng xuất. Tiến trình local của bạn vẫn được giữ nguyên.';
+}
+function setupPlayerAccount(){
+ $('playerLoginButton').addEventListener('click',playerLogin);
+ $('playerSignupButton').addEventListener('click',playerSignup);
+ $('playerLogoutButton').addEventListener('click',playerLogout);
+ $('playerSyncButton').addEventListener('click',async()=>{try{await syncServerPlayerRewards(true);await loadServerGifts();}catch(error){$('playerAccountStatus').textContent='❌ '+error.message;}});
+ $('cultureCodeRedeem').addEventListener('click',redeemUnifiedCode);
+ $('cultureCodeInput').addEventListener('keydown',event=>{if(event.key==='Enter')redeemUnifiedCode();});
+ renderPlayerAccount();
+}
+async function restorePlayerAccountSession(){
+ const session=readPlayerSession();renderPlayerAccount();
+ if(!session)return;
+ try{
+  await playerApiRequest('/api/auth/me');
+  await syncServerPlayerRewards(true);
+  await loadServerGifts();
+ }catch(error){
+  clearPlayerSession();renderPlayerAccount();
+  const status=$('playerAccountStatus');if(status)status.textContent='Phiên đăng nhập không còn hợp lệ. Hãy đăng nhập lại để nhận quà server.';
+  renderServerGiftList([]);
+ }
+}
+
+function setupCultureEvent(){$('cultureGiftClaim').addEventListener('click',claimCultureGift);$('buyDongSonLegacy').addEventListener('click',buyDongSonLegacy);$('cultureMissions').addEventListener('click',e=>{const b=e.target.closest('[data-culture-mission]');if(b)claimCultureMission(b.dataset.culture-mission);});}
 
 // ---------------- UPO 13.1.3 · COMPACT UI ----------------
 const WEEKEND129_START='2026-12-12';
@@ -1661,7 +1874,7 @@ $('marketItems').addEventListener('click',e=>{const btn=e.target.closest('[data-
 $('tradeBtn').addEventListener('click',tradeWithNPC);
 $('raidAttack').addEventListener('click',attackBoss);
 $('bossSelectGrid').addEventListener('click',e=>{const btn=e.target.closest('[data-boss-select]');if(!btn)return;state.selectedBoss=btn.dataset.bossSelect;renderRaid();save();});
-(()=>{const setups=[['Teacher Event',setupTeacherEvent],['Culture Event',setupCultureEvent],['Weekend Rewards',setupWeekend129],['Profile Settings',setupProfileSettings]];for(const [name,fn] of setups){try{fn();}catch(error){console.error('[UPO setup '+name+']',error);}}})();
+(()=>{const setups=[['Teacher Event',setupTeacherEvent],['Culture Event',setupCultureEvent],['Weekend Rewards',setupWeekend129],['Profile Settings',setupProfileSettings],['Player Account',setupPlayerAccount]];for(const [name,fn] of setups){try{fn();}catch(error){console.error('[UPO setup '+name+']',error);}}})();
 $('open1').addEventListener('click',()=>openPacks(1,0,false));$('open5').addEventListener('click',()=>openPacks(5,.04,false));$('open10').addEventListener('click',()=>openPacks(10,.08,false));
 $('collection').addEventListener('click',e=>{const sell=e.target.closest('[data-sell]'),lock=e.target.closest('[data-fav]'),star=e.target.closest('[data-star]'),fuse=e.target.closest('[data-fuse]'),replay=e.target.closest('[data-replay]');if(replay)playAnimatedCard(replay.dataset.replay);if(sell)sellById(sell.dataset.sell);if(fuse)fuseCard(fuse.dataset.fuse);if(lock){const c=state.collection.find(x=>x.id===lock.dataset.fav);if(c){c.fav=!c.fav;toast(c.fav?'🔒 Đã khóa thẻ, chống bán/đổi nhầm.':'🔓 Đã mở khóa thẻ.');renderAll();save();}}if(star){const c=state.collection.find(x=>x.id===star.dataset.star);if(c){if(!c.favorite&&state.collection.filter(x=>x.favorite).length>=5){toast('Card Showcase đã đủ 5 thẻ. Bỏ yêu thích một thẻ trước nhé!');return;}c.favorite=!c.favorite;toast(c.favorite?'⭐ Đã thêm vào Card Showcase.':'Đã bỏ thẻ khỏi Card Showcase.');renderAll();save();}}});
 $('collectionPrev').addEventListener('click',()=>{collectionPage=Math.max(0,collectionPage-1);renderCollection();});$('collectionNext').addEventListener('click',()=>{collectionPage++;renderCollection();});
@@ -1794,7 +2007,7 @@ function setupExchangeCenter(){
  showExchangeHub('home');
 }
 
-load();ensureWeekend129State();guideSetup();initPerformanceMode();$('performanceMode').addEventListener('change',e=>applyPerformanceMode(e.target.value));if(!state.daily||state.daily.date!==today())state.daily=freshDaily();if(!state.market||state.market.date!==today())state.market=freshMarket();migrateBossRaids();ensureStarterGift();choosePack(state.selectedPack in DATA?state.selectedPack:'pokemon');renderAll();save();restorePlayerTradeSession();initSaveProtection();document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});window.addEventListener('pagehide',save);
+load();restorePlayerAccountSession().catch(error=>console.warn('[UPO Player Sync]',error));ensureWeekend129State();guideSetup();initPerformanceMode();$('performanceMode').addEventListener('change',e=>applyPerformanceMode(e.target.value));if(!state.daily||state.daily.date!==today())state.daily=freshDaily();if(!state.market||state.market.date!==today())state.market=freshMarket();migrateBossRaids();ensureStarterGift();choosePack(state.selectedPack in DATA?state.selectedPack:'pokemon');renderAll();save();restorePlayerTradeSession();initSaveProtection();document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});window.addEventListener('pagehide',save);
 
 
 // ---------------- PvP 8.0: rank, rarity skills and rewards ----------------
