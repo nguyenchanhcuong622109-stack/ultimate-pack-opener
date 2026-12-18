@@ -1,6 +1,6 @@
 'use strict';
 
-// ULTIMATE PACK OPENER 13.0.0 - Compact UI / Mobile Revolution; online preview configuration.
+// ULTIMATE PACK OPENER 13.1.0 - Compact UI / Mobile Revolution; online preview configuration.
 // Uses only Node.js built-ins. Room state is held in memory; restarting the server clears active rooms.
 
 const http = require('node:http');
@@ -78,7 +78,7 @@ function parseDeck(input) {
     if (!card || typeof card !== 'object') throw Object.assign(new Error('Dữ liệu thẻ không hợp lệ.'), { status: 400 });
     const rarity = RARITIES.includes(card.rarity) ? card.rarity : 'Common';
     const rawPower = Number(card.power);
-    const power = Number.isFinite(rawPower) ? Math.max(10, Math.min(400, Math.round(rawPower))) : 50;
+    const power = Number.isFinite(rawPower) ? Math.max(10, Math.min(600, Math.round(rawPower))) : 50;
     return {
       name: cleanText(card.name, 40, 'Unknown card'),
       emoji: cleanText(card.emoji, 12, '🎴'),
@@ -133,7 +133,7 @@ function parseCoopDeck(input) {
     if (!card || typeof card !== 'object') throw Object.assign(new Error('Dữ liệu thẻ không hợp lệ.'), { status: 400 });
     const rarity = RARITIES.includes(card.rarity) ? card.rarity : 'Common';
     const rawPower = Number(card.power);
-    return { name: cleanText(card.name, 40, 'Unknown card'), emoji: cleanText(card.emoji, 12, '🎴'), rarity, pack: cleanText(card.pack, 24, 'COLLECTIBLE'), power: Number.isFinite(rawPower) ? Math.max(10, Math.min(400, Math.round(rawPower))) : 50, starLevel: Number.isFinite(Number(card.starLevel)) ? Math.max(1, Math.min(10, Math.round(Number(card.starLevel)))) : 1 };
+    return { name: cleanText(card.name, 40, 'Unknown card'), emoji: cleanText(card.emoji, 12, '🎴'), rarity, pack: cleanText(card.pack, 24, 'COLLECTIBLE'), power: Number.isFinite(rawPower) ? Math.max(10, Math.min(600, Math.round(rawPower))) : 50, starLevel: Number.isFinite(Number(card.starLevel)) ? Math.max(1, Math.min(10, Math.round(Number(card.starLevel)))) : 1 };
   });
 }
 function coopPlayerIndex(room, token) { if (typeof token !== 'string' || token.length < 32) return -1; return room.players.findIndex(p => p && p.token === token); }
@@ -177,8 +177,8 @@ function sanitizeTradeOffer(input) {
     return {
       id, cardId:cleanText(card.cardId,100), name:cleanText(card.name,60,'Unknown card'), emoji:cleanText(card.emoji,8,'🎴'),
       rarity, pack:cleanText(card.pack,30,'Unknown pack'), packKey:cleanText(card.packKey,30), variant:['Normal','Foil','Holographic','Animated','Aurora','Glitch'].includes(card.variant)?card.variant:'Normal',
-      power:Number.isFinite(power)?Math.max(10,Math.min(400,Math.round(power))):50,
-      basePower:Number.isFinite(basePower)?Math.max(10,Math.min(400,Math.round(basePower))):50,
+      power:Number.isFinite(power)?Math.max(10,Math.min(600,Math.round(power))):50,
+      basePower:Number.isFinite(basePower)?Math.max(10,Math.min(600,Math.round(basePower))):50,
       starLevel:Number.isFinite(starLevel)?Math.max(1,Math.min(10,Math.round(starLevel))):1,
       evolutionLevel:Number.isFinite(Number(card.evolutionLevel))?Math.max(1,Math.min(10,Math.round(Number(card.evolutionLevel)))):1,
       skillStage:cleanText(card.skillStage,20),
@@ -400,7 +400,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/health') {
-    return json(res, 200, { ok: true, name: 'Ultimate Pack Opener', version: '13.0.0', tournaments: tournaments.size, publicTournaments: [...tournaments.values()].filter(t => t.visibility === 'public' && t.status === 'registration').length, rooms: rooms.size, coopRooms: coopRooms.size, tradeRooms: tradeRooms.size, publicRooms: [...rooms.values()].filter(r => r.visibility === 'public' && r.status === 'waiting').length, publicCoopRooms: [...coopRooms.values()].filter(r => r.visibility === 'public' && r.status === 'waiting').length });
+    return json(res, 200, { ok: true, name: 'Ultimate Pack Opener', version: '13.1.0', tournaments: tournaments.size, publicTournaments: [...tournaments.values()].filter(t => t.visibility === 'public' && t.status === 'registration').length, rooms: rooms.size, coopRooms: coopRooms.size, tradeRooms: tradeRooms.size, publicRooms: [...rooms.values()].filter(r => r.visibility === 'public' && r.status === 'waiting').length, publicCoopRooms: [...coopRooms.values()].filter(r => r.visibility === 'public' && r.status === 'waiting').length });
   }
 
   pruneRooms();
@@ -892,7 +892,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log('\n🏆 ULTIMATE PACK OPENER 13.0.0 COMPACT UI SERVER');
+  console.log('\n🏆 ULTIMATE PACK OPENER 13.1.0 COMPACT UI SERVER');
   console.log(`Local:  http://localhost:${PORT}`);
   const isPrivateIPv4 = (address) => {
     const octets = address.split('.').map(Number);
@@ -909,7 +909,7 @@ server.listen(PORT, HOST, () => {
   console.log('\nWi-Fi: PC và điện thoại mở cùng địa chỉ LAN ở trên.');
   console.log('Riêng tư: mời bằng mã. Công khai: người trong cùng LAN thấy phòng trong danh sách.');
   console.log('PvP 1v1 + Co-op PvE 2–4 người + Tournament Solo/Duo tối đa 16 người + Player Trading LAN 1v1.');
-  console.log('UPO 13.0.0: Compact UI / Mobile Revolution; 6 pack / 396 thẻ; Weekend Gift Center, CUOITUANVUIVE Redeem Code and one-time Premium Ticket; Smart Card Search, Collection Album 2.0, Boss Mastery and Card Showcase; 11 bậc hiếm; Evolution 10★; Card Flip 2.0; Legendary+ Celebration; Pack Shop; 5 Solo Bosses / 6 Co-op Bosses; PvP, Co-op, Trading, Tournament; POWER 400.');
+  console.log('UPO 13.1.0: Compact UI / Mobile Revolution; 6 pack / 396 thẻ; Weekend Gift Center, CUOITUANVUIVE Redeem Code and one-time Premium Ticket; Smart Card Search, Collection Album 2.0, Boss Mastery and Card Showcase; 11 bậc hiếm; Evolution 10★; Card Flip 2.0; Legendary+ Celebration; Pack Shop; 5 Solo Bosses / 6 Co-op Bosses; PvP, Co-op, Trading, Tournament; POWER 600.');
   console.log('Tournament lưu trong tournaments.v10.json; giữ cửa sổ này mở trong khi chơi.');
   console.log('Chỉ dùng Wi-Fi tin cậy; không bật port forwarding hoặc chia sẻ server ra Internet.\n');
 });
