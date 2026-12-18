@@ -1,9 +1,35 @@
 -- UPO Player Sync V1
--- Prerequisites: run upo_admin_v1.sql and upo_admin_v2_cards.sql first.
--- Creates durable reward receipts so game clients can apply each server reward once
--- without overwriting existing local progress.
+-- Prerequisites: the base UPO Supabase schema and upo_admin_v1.sql must exist.
+-- This migration also ensures public.player_cards exists (as in Admin V2).
+-- Creates durable reward receipts so clients apply server rewards only once,
+-- without overwriting the existing local game save.
 
 begin;
+
+create table if not exists public.player_cards (
+  id uuid primary key default gen_random_uuid(),
+  player_id uuid not null references public.players(id) on delete cascade,
+  source_type text not null check (source_type in ('server_gift', 'redeem_code')),
+  source_id uuid not null,
+  catalog_card_id text not null,
+  card_data jsonb not null,
+  claimed_at timestamptz not null default now()
+);
+
+create index if not exists player_cards_player_claimed_idx
+  on public.player_cards (player_id, claimed_at desc);
+
+alter table public.player_cards enable row level security;
+revoke all on table public.player_cards from anon, authenticated;
+grant select on table public.player_cards to authenticated;
+grant select, insert, update, delete on table public.player_cards to service_role;
+
+drop policy if exists "Players can read their own gifted cards"
+  on public.player_cards;
+create policy "Players can read their own gifted cards"
+  on public.player_cards
+  for select to authenticated
+  using ((select auth.uid()) = player_id);
 
 create table if not exists public.player_reward_receipts (
   id uuid primary key default gen_random_uuid(),
