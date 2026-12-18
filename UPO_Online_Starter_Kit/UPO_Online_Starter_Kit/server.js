@@ -1,6 +1,6 @@
 'use strict';
 
-// ULTIMATE PACK OPENER 13.1.2 - Compact UI / Mobile Revolution; online preview configuration.
+// ULTIMATE PACK OPENER 13.1.3 - Compact UI / Mobile Revolution; online preview configuration.
 // Uses only Node.js built-ins. Room state is held in memory; restarting the server clears active rooms.
 
 const http = require('node:http');
@@ -400,7 +400,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/health') {
-    return json(res, 200, { ok: true, name: 'Ultimate Pack Opener', version: '13.1.2', tournaments: tournaments.size, publicTournaments: [...tournaments.values()].filter(t => t.visibility === 'public' && t.status === 'registration').length, rooms: rooms.size, coopRooms: coopRooms.size, tradeRooms: tradeRooms.size, publicRooms: [...rooms.values()].filter(r => r.visibility === 'public' && r.status === 'waiting').length, publicCoopRooms: [...coopRooms.values()].filter(r => r.visibility === 'public' && r.status === 'waiting').length });
+    return json(res, 200, { ok: true, name: 'Ultimate Pack Opener', version: '13.1.3', tournaments: tournaments.size, publicTournaments: [...tournaments.values()].filter(t => t.visibility === 'public' && t.status === 'registration').length, rooms: rooms.size, coopRooms: coopRooms.size, tradeRooms: tradeRooms.size, publicRooms: [...rooms.values()].filter(r => r.visibility === 'public' && r.status === 'waiting').length, publicCoopRooms: [...coopRooms.values()].filter(r => r.visibility === 'public' && r.status === 'waiting').length });
   }
 
   pruneRooms();
@@ -892,7 +892,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log('\n🏆 ULTIMATE PACK OPENER 13.1.2 COMPACT UI SERVER');
+  console.log('\n🏆 ULTIMATE PACK OPENER 13.1.3 COMPACT UI SERVER');
   console.log(`Local:  http://localhost:${PORT}`);
   const isPrivateIPv4 = (address) => {
     const octets = address.split('.').map(Number);
@@ -909,7 +909,7 @@ server.listen(PORT, HOST, () => {
   console.log('\nWi-Fi: PC và điện thoại mở cùng địa chỉ LAN ở trên.');
   console.log('Riêng tư: mời bằng mã. Công khai: người trong cùng LAN thấy phòng trong danh sách.');
   console.log('PvP 1v1 + Co-op PvE 2–4 người + Tournament Solo/Duo tối đa 16 người + Player Trading LAN 1v1.');
-  console.log('UPO 13.1.2: Compact UI / Mobile Revolution; 6 pack / 396 thẻ; Weekend Gift Center, CUOITUANVUIVE Redeem Code and one-time Premium Ticket; Smart Card Search, Collection Album 2.0, Boss Mastery and Card Showcase; 11 bậc hiếm; Evolution 10★; Card Flip 2.0; Legendary+ Celebration; Pack Shop; 5 Solo Bosses / 6 Co-op Bosses; PvP, Co-op, Trading, Tournament; POWER 600.');
+  console.log('UPO 13.1.3: Compact UI / Mobile Revolution; 6 pack / 396 thẻ; Weekend Gift Center, CUOITUANVUIVE Redeem Code and one-time Premium Ticket; Smart Card Search, Collection Album 2.0, Boss Mastery and Card Showcase; 11 bậc hiếm; Evolution 10★; Card Flip 2.0; Legendary+ Celebration; Pack Shop; 5 Solo Bosses / 6 Co-op Bosses; PvP, Co-op, Trading, Tournament; POWER 600.');
   console.log('Tournament lưu trong tournaments.v10.json; giữ cửa sổ này mở trong khi chơi.');
   console.log('Chỉ dùng Wi-Fi tin cậy; không bật port forwarding hoặc chia sẻ server ra Internet.\n');
 });
