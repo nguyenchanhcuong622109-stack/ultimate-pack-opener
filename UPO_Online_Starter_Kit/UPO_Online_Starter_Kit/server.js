@@ -345,6 +345,125 @@ function tournamentMatchForReport(t, matchId) {
 function persistTournament(t) { t.updatedAt = Date.now(); saveTournaments(); }
 loadTournaments();
 
+// Supabase configuration is server-only. Never expose SUPABASE_SECRET_KEY to the browser.
+const SUPABASE_URL = String(process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+const SUPABASE_PUBLISHABLE_KEY = String(process.env.SUPABASE_PUBLISHABLE_KEY || '').trim();
+const SUPABASE_SECRET_KEY = String(process.env.SUPABASE_SECRET_KEY || '').trim();
+
+function isSupabaseConfigured() {
+  try {
+    const parsed = new URL(SUPABASE_URL);
+    return parsed.protocol === 'https:' &&
+      SUPABASE_PUBLISHABLE_KEY.startsWith('sb_publishable_') &&
+      SUPABASE_SECRET_KEY.startsWith('sb_secret_');
+  } catch {
+    return false;
+  }
+}
+
+function bearerToken(req) {
+  const header = String(req.headers.authorization || '');
+  const match = header.match(/^Bearer\s+([^\s]+)$/i);
+  return match ? match[1] : '';
+}
+
+async function supabaseAuthUser(accessToken) {
+  if (!isSupabaseConfigured()) {
+    throw Object.assign(new Error('Supabase chưa được cấu hình đầy đủ trên máy chủ.'), { status: 503 });
+  }
+  let response;
+  try {
+    response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+      method: 'GET',
+      headers: {
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${accessToken}`
+      },
+      signal: AbortSignal.timeout(10000)
+    });
+  } catch {
+    throw Object.assign(new Error('Không thể kết nối Supabase Auth. Thử lại sau nhé.'), { status: 502 });
+  }
+  if (response.status === 401 || response.status === 403) {
+    throw Object.assign(new Error('Phiên đăng nhập không hợp lệ hoặc đã hết hạn.'), { status: 401 });
+  }
+  if (!response.ok) {
+    console.error('[UPO Supabase Auth] HTTP', response.status);
+    throw Object.assign(new Error('Supabase Auth tạm thời không phản hồi đúng.'), { status: 502 });
+  }
+  const user = await response.json();
+  if (!user || typeof user.id !== 'string') {
+    throw Object.assign(new Error('Supabase trả về tài khoản không hợp lệ.'), { status: 502 });
+  }
+  return user;
+}
+
+async function authenticatedSupabaseUser(req) {
+  const token = bearerToken(req);
+  if (!token) throw Object.assign(new Error('Cần đăng nhập để tiếp tục.'), { status: 401 });
+  return supabaseAuthUser(token);
+}
+
+async function supabaseAdminRole(userId) {
+  if (!isSupabaseConfigured()) {
+    throw Object.assign(new Error('Supabase chưa được cấu hình đầy đủ trên máy chủ.'), { status: 503 });
+  }
+  const endpoint = new URL('/rest/v1/admin_roles', SUPABASE_URL);
+  endpoint.searchParams.set('select', 'role');
+  endpoint.searchParams.set('user_id', `eq.${userId}`);
+  endpoint.searchParams.set('limit', '1');
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'GET',
+      headers: {
+        apikey: SUPABASE_SECRET_KEY,
+        Accept: 'application/json'
+      },
+      signal: AbortSignal.timeout(10000)
+    });
+  } catch {
+    throw Object.assign(new Error('Không thể kiểm tra quyền Admin trên Supabase.'), { status: 502 });
+  }
+  if (!response.ok) {
+    console.error('[UPO Admin Role] HTTP', response.status);
+    throw Object.assign(new Error('Không thể đọc quyền Admin. Kiểm tra bảng admin_roles và quyền API.'), { status: 502 });
+  }
+  const rows = await response.json();
+  return Array.isArray(rows) && rows.length && ['owner', 'admin'].includes(rows[0].role)
+    ? rows[0].role
+    : null;
+}
+
+async function supabasePasswordLogin(email, password) {
+  if (!isSupabaseConfigured()) {
+    throw Object.assign(new Error('Supabase chưa được cấu hình đầy đủ trên máy chủ.'), { status: 503 });
+  }
+  let response;
+  try {
+    response = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ email, password }),
+      signal: AbortSignal.timeout(12000)
+    });
+  } catch {
+    throw Object.assign(new Error('Không thể kết nối Supabase để đăng nhập.'), { status: 502 });
+  }
+  const payload = await response.json().catch(() => ({}));
+  if (response.status === 400 || response.status === 401) {
+    throw Object.assign(new Error('Email hoặc mật khẩu không đúng, hoặc tài khoản chưa hoàn tất kích hoạt.'), { status: 401 });
+  }
+  if (!response.ok) {
+    console.error('[UPO Supabase Login] HTTP', response.status);
+    throw Object.assign(new Error('Supabase chưa thể xử lý đăng nhập lúc này.'), { status: 502 });
+  }
+  return payload;
+}
+
 const server = http.createServer(async (req, res) => {
   // Serve the game from this server's own URL. Block cross-origin browser requests;
   // this is intentionally a LAN-hosted game, not an open public API.
@@ -400,7 +519,122 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/health') {
-    return json(res, 200, { ok: true, name: 'Ultimate Pack Opener', version: '13.1.3', tournaments: tournaments.size, publicTournaments: [...tournaments.values()].filter(t => t.visibility === 'public' && t.status === 'registration').length, rooms: rooms.size, coopRooms: coopRooms.size, tradeRooms: tradeRooms.size, publicRooms: [...rooms.values()].filter(r => r.visibility === 'public' && r.status === 'waiting').length, publicCoopRooms: [...coopRooms.values()].filter(r => r.visibility === 'public' && r.status === 'waiting').length });
+    return json(res, 200, { ok: true, name: 'Ultimate Pack Opener', version: '13.1.3', supabaseConfigured: isSupabaseConfigured(), tournaments: tournaments.size, publicTournaments: [...tournaments.values()].filter(t => t.visibility === 'public' && t.status === 'registration').length, rooms: rooms.size, coopRooms: coopRooms.size, tradeRooms: tradeRooms.size, publicRooms: [...rooms.values()].filter(r => r.visibility === 'public' && r.status === 'waiting').length, publicCoopRooms: [...coopRooms.values()].filter(r => r.visibility === 'public' && r.status === 'waiting').length });
+  }
+
+  // Supabase server integration: keys stay on Render; users authenticate with their own Auth session.
+  if (req.method === 'GET' && url.pathname === '/api/supabase/status') {
+    if (!isSupabaseConfigured()) return json(res, 503, { ok: false, configured: false });
+    let authStatus = 'unavailable';
+    try {
+      const check = await fetch(`${SUPABASE_URL}/auth/v1/health`, {
+        headers: { apikey: SUPABASE_PUBLISHABLE_KEY },
+        signal: AbortSignal.timeout(8000)
+      });
+      authStatus = check.ok ? 'connected' : 'error';
+    } catch {}
+    return json(res, authStatus === 'connected' ? 200 : 502, {
+      ok: authStatus === 'connected',
+      configured: true,
+      auth: authStatus
+    });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/auth/login') {
+    if (rateLimited(req, 'supabase-login', 8, 60_000)) {
+      return json(res, 429, { error: 'Bạn thử đăng nhập quá nhiều lần. Hãy chờ một phút nhé.' });
+    }
+    const body = await readBody(req);
+    const email = cleanText(body.email, 254).toLowerCase();
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!email || !email.includes('@') || !password || password.length > 256) {
+      return json(res, 400, { error: 'Email hoặc mật khẩu chưa hợp lệ.' });
+    }
+    const session = await supabasePasswordLogin(email, password);
+    return json(res, 200, {
+      ok: true,
+      access_token: session.access_token,
+      refresh_token: session.refresh_token,
+      expires_in: session.expires_in,
+      token_type: session.token_type || 'bearer',
+      user: session.user ? { id: session.user.id, email: session.user.email } : null
+    });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/auth/refresh') {
+    if (rateLimited(req, 'supabase-refresh', 20, 60_000)) {
+      return json(res, 429, { error: 'Bạn làm mới phiên quá nhanh. Hãy thử lại sau.' });
+    }
+    const body = await readBody(req);
+    const refreshToken = typeof body.refresh_token === 'string' ? body.refresh_token : '';
+    if (!refreshToken || refreshToken.length > 4096) {
+      return json(res, 400, { error: 'Refresh token không hợp lệ.' });
+    }
+    if (!isSupabaseConfigured()) return json(res, 503, { error: 'Supabase chưa được cấu hình.' });
+    let response;
+    try {
+      response = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+        method: 'POST',
+        headers: { apikey: SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+        signal: AbortSignal.timeout(12000)
+      });
+    } catch {
+      return json(res, 502, { error: 'Không thể kết nối Supabase để làm mới phiên.' });
+    }
+    const session = await response.json().catch(() => ({}));
+    if (!response.ok) return json(res, 401, { error: 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.' });
+    return json(res, 200, {
+      ok: true,
+      access_token: session.access_token,
+      refresh_token: session.refresh_token,
+      expires_in: session.expires_in,
+      token_type: session.token_type || 'bearer',
+      user: session.user ? { id: session.user.id, email: session.user.email } : null
+    });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/auth/logout') {
+    const token = bearerToken(req);
+    if (!token) return json(res, 401, { error: 'Chưa có phiên đăng nhập.' });
+    if (!isSupabaseConfigured()) return json(res, 503, { error: 'Supabase chưa được cấu hình.' });
+    let response;
+    try {
+      response = await fetch(`${SUPABASE_URL}/auth/v1/logout`, {
+        method: 'POST',
+        headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(10000)
+      });
+    } catch {
+      return json(res, 502, { error: 'Không thể kết nối Supabase để đăng xuất.' });
+    }
+    if (!response.ok && response.status !== 401) return json(res, 502, { error: 'Supabase chưa thể đăng xuất lúc này.' });
+    return json(res, 200, { ok: true });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/auth/me') {
+    try {
+      const user = await authenticatedSupabaseUser(req);
+      return json(res, 200, { ok: true, user: { id: user.id, email: user.email || null } });
+    } catch (error) {
+      return json(res, error.status || 500, { error: error.message || 'Không thể xác minh tài khoản.' });
+    }
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/admin/me') {
+    try {
+      const user = await authenticatedSupabaseUser(req);
+      const role = await supabaseAdminRole(user.id);
+      return json(res, 200, {
+        ok: true,
+        authenticated: true,
+        isAdmin: !!role,
+        role,
+        user: { id: user.id, email: user.email || null }
+      });
+    } catch (error) {
+      return json(res, error.status || 500, { error: error.message || 'Không thể xác minh quyền Admin.' });
+    }
   }
 
   pruneRooms();
