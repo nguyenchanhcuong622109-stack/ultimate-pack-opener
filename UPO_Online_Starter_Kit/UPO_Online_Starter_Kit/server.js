@@ -486,6 +486,47 @@ async function supabaseRestRequest(resource, query = {}, options = {}) {
   return data;
 }
 
+
+// Player RPCs execute with the player's own JWT so auth.uid() is the real player,
+// while the server-only service-role key remains confined to Admin/read-only server work.
+async function supabasePlayerRpc(req, functionName, args) {
+  const token = bearerToken(req);
+  if (!token) throw Object.assign(new Error('Bạn cần đăng nhập tài khoản UPO.'), { status: 401 });
+  if (!['claim_server_gift_v3', 'claim_redeem_code_v3'].includes(functionName)) {
+    throw Object.assign(new Error('Thao tác người chơi không hợp lệ.'), { status: 400 });
+  }
+  if (!isSupabaseConfigured()) throw Object.assign(new Error('Supabase chưa được cấu hình đầy đủ.'), { status: 503 });
+  let response;
+  try {
+    response = await fetch(new URL('/rest/v1/rpc/' + functionName, SUPABASE_URL), {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: 'Bearer ' + token,
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify(args),
+      signal: AbortSignal.timeout(12000)
+    });
+  } catch {
+    throw Object.assign(new Error('Không thể kết nối Supabase để nhận thưởng.'), { status: 502 });
+  }
+  const raw = await response.text();
+  let data = null;
+  try { data = raw ? JSON.parse(raw) : null; } catch {}
+  if (!response.ok) {
+    const message = String(data && (data.message || data.hint || data.details) || '');
+    if (response.status === 404 || /claim_(server_gift|redeem_code)_v3|schema cache/i.test(message)) {
+      throw Object.assign(new Error('Chưa cài Player Sync V1 trong Supabase. Hãy chạy file upo_player_sync_v1.sql.'), { status: 503 });
+    }
+    const status = response.status === 401 || response.status === 403 ? 401 :
+      (response.status >= 500 ? 502 : 400);
+    throw Object.assign(new Error(message || 'Supabase không thể xử lý phần thưởng lúc này.'), { status });
+  }
+  return data;
+}
+
 async function requireAdmin(req) {
   const user = await authenticatedSupabaseUser(req);
   const role = await supabaseAdminRole(user.id);
@@ -740,6 +781,108 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true, user: { id: user.id, email: user.email || null } });
     } catch (error) {
       return json(res, error.status || 500, { error: error.message || 'Không thể xác minh tài khoản.' });
+    }
+  }
+
+  // Player Sync: all reads are scoped to the authenticated user.
+  if (req.method === 'GET' && url.pathname === '/api/player/sync') {
+    try {
+      const user = await authenticatedSupabaseUser(req);
+      const receipts = await supabaseRestRequest('player_reward_receipts', {
+        select: 'id,source_type,source_id,source_label,rewards,card_data,claimed_at',
+        player_id: 'eq.' + user.id,
+        order: 'claimed_at.asc',
+        limit: '1000'
+      });
+      return json(res, 200, {
+        ok: true,
+        user: { id: user.id, email: user.email || null },
+        receipts: receipts || [],
+        timezone: 'Asia/Ho_Chi_Minh'
+      });
+    } catch (error) {
+      return json(res, error.status || 500, { error: error.message || 'Không thể đồng bộ phần thưởng UPO.' });
+    }
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/player/gifts') {
+    try {
+      const user = await authenticatedSupabaseUser(req);
+      const now = Date.now();
+      const [rows, claims] = await Promise.all([
+        supabaseRestRequest('server_gifts', {
+          select: 'id,title,message,rewards,starts_at,ends_at,is_published,created_at',
+          is_published: 'eq.true',
+          order: 'created_at.desc',
+          limit: '100'
+        }),
+        supabaseRestRequest('gift_claims', {
+          select: 'gift_id',
+          player_id: 'eq.' + user.id,
+          limit: '1000'
+        })
+      ]);
+      const claimedIds = new Set((claims || []).map(row => row.gift_id));
+      const items = (rows || []).filter(row =>
+        (!row.starts_at || new Date(row.starts_at).getTime() <= now) &&
+        (!row.ends_at || new Date(row.ends_at).getTime() > now)
+      ).map(row => ({ ...row, claimed: claimedIds.has(row.id) }));
+      return json(res, 200, { ok: true, items, server_time: new Date(now).toISOString() });
+    } catch (error) {
+      return json(res, error.status || 500, { error: error.message || 'Không thể tải Gift Center từ server.' });
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/player/gifts/claim') {
+    try {
+      if (rateLimited(req, 'player-gift-claim', 30, 60_000)) {
+        return json(res, 429, { error: 'Bạn thao tác nhận quà quá nhanh. Hãy thử lại sau.' });
+      }
+      await authenticatedSupabaseUser(req);
+      const body = await readBody(req);
+      const giftId = String(body.gift_id || '').trim();
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(giftId)) {
+        return json(res, 400, { error: 'Mã quà không hợp lệ.' });
+      }
+      const claim = await supabasePlayerRpc(req, 'claim_server_gift_v3', { p_gift_id: giftId });
+      if (!claim || claim.ok !== true) {
+        const code = claim && claim.error || 'gift_unavailable';
+        const message = code === 'already_claimed' ? 'Bạn đã nhận gói quà này rồi.' :
+          code === 'gift_unavailable' ? 'Quà chưa mở, đã hết hạn hoặc không còn khả dụng.' :
+          'Không thể nhận gói quà này.';
+        return json(res, 409, { ok: false, code, error: message });
+      }
+      return json(res, 200, { ok: true, claim });
+    } catch (error) {
+      return json(res, error.status || 500, { error: error.message || 'Không thể nhận quà server.' });
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/player/redeem') {
+    try {
+      if (rateLimited(req, 'player-redeem', 20, 60_000)) {
+        return json(res, 429, { error: 'Bạn nhập mã quá nhanh. Hãy thử lại sau.' });
+      }
+      await authenticatedSupabaseUser(req);
+      const body = await readBody(req);
+      const code = cleanText(body.code, 32).toUpperCase();
+      if (!/^[A-Z0-9_-]{4,32}$/.test(code)) {
+        return json(res, 400, { error: 'Mã Redeem phải có 4–32 ký tự A–Z, 0–9, gạch ngang hoặc gạch dưới.' });
+      }
+      const claim = await supabasePlayerRpc(req, 'claim_redeem_code_v3', { p_code: code });
+      if (!claim || claim.ok !== true) {
+        const codeError = claim && claim.error || 'code_unavailable';
+        const messages = {
+          invalid_code: 'Cấu trúc mã không hợp lệ.',
+          code_unavailable: 'Mã không tồn tại, chưa kích hoạt hoặc đã hết hạn.',
+          code_exhausted: 'Mã đã hết lượt sử dụng.',
+          already_redeemed: 'Tài khoản này đã sử dụng mã đó rồi.'
+        };
+        return json(res, 409, { ok: false, code: codeError, error: messages[codeError] || 'Không thể đổi mã này.' });
+      }
+      return json(res, 200, { ok: true, claim });
+    } catch (error) {
+      return json(res, error.status || 500, { error: error.message || 'Không thể đổi Redeem Code.' });
     }
   }
 
