@@ -89,12 +89,7 @@ begin
   for update;
 
   if not found then
-    insert into public.player_reward_receipts
-    (player_id, source_type, source_id, source_label, rewards, card_data)
-  values
-    (v_uid, 'server_gift', p_gift_id, v_gift.title, v_gift.rewards, v_card_data);
-
-  return jsonb_build_object('ok', false, 'error', 'gift_unavailable');
+    return jsonb_build_object('ok', false, 'error', 'gift_unavailable');
   end if;
 
   if jsonb_typeof(v_gift.rewards) <> 'object'
@@ -189,6 +184,11 @@ begin
       (v_uid, 'server_gift', p_gift_id, v_card->>'card_id', v_card_data);
   end if;
 
+  insert into public.player_reward_receipts
+    (player_id, source_type, source_id, source_label, rewards, card_data)
+  values
+    (v_uid, 'server_gift', p_gift_id, v_gift.title, v_gift.rewards, v_card_data);
+
   return jsonb_build_object(
     'ok', true,
     'gift_id', p_gift_id,
@@ -224,12 +224,7 @@ begin
   end if;
 
   if v_normalized !~ '^[A-Z0-9_-]{4,32}$' then
-    insert into public.player_reward_receipts
-    (player_id, source_type, source_id, source_label, rewards, card_data)
-  values
-    (v_uid, 'redeem_code', v_code.id, v_code.code, v_code.rewards, v_card_data);
-
-  return jsonb_build_object('ok', false, 'error', 'invalid_code');
+    return jsonb_build_object('ok', false, 'error', 'invalid_code');
   end if;
 
   select * into v_code
@@ -343,6 +338,11 @@ begin
     values
       (v_uid, 'redeem_code', v_code.id, v_card->>'card_id', v_card_data);
   end if;
+
+  insert into public.player_reward_receipts
+    (player_id, source_type, source_id, source_label, rewards, card_data)
+  values
+    (v_uid, 'redeem_code', v_code.id, v_code.code, v_code.rewards, v_card_data);
 
   return jsonb_build_object(
     'ok', true,
