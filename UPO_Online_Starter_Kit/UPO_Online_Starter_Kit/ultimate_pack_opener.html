@@ -1584,11 +1584,13 @@ async function playerApiRequest(path,options={},retried=false){
  const headers={...(options.headers||{}),Authorization:'Bearer '+session.access_token};
  let body=options.body;
  if(body!==undefined&&typeof body!=='string'){headers['Content-Type']='application/json';body=JSON.stringify(body);}
- let response=await fetch(path,{...options,headers,body,cache:'no-store'});
- if(response.status===401&&!retried&&session.refresh_token){
-  const refresh=await fetch('/api/auth/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refresh_token:session.refresh_token}),cache:'no-store'});
-  const refreshData=await refresh.json().catch(()=>({}));
-  if(refresh.ok&&refreshData.access_token){writePlayerSession({...session,...refreshData});return playerApiRequest(path,options,true);}
+ const response=await fetch(path,{...options,headers,body,cache:'no-store'});
+ if(response.status===401){
+  if(!retried&&session.refresh_token){
+   const refresh=await fetch('/api/auth/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refresh_token:session.refresh_token}),cache:'no-store'});
+   const refreshData=await refresh.json().catch(()=>({}));
+   if(refresh.ok&&refreshData.access_token){writePlayerSession({...session,...refreshData});return playerApiRequest(path,options,true);}
+  }
   clearPlayerSession();renderPlayerAccount();
   throw new Error('Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.');
  }
@@ -1731,6 +1733,7 @@ async function playerLogout(){
  clearPlayerSession();renderPlayerAccount();renderServerGiftList([]);
  $('playerAccountStatus').textContent='Đã đăng xuất. Tiến trình local của bạn vẫn được giữ nguyên.';
 }
+let playerSyncInterval=null;
 function setupPlayerAccount(){
  $('playerLoginButton').addEventListener('click',playerLogin);
  $('playerSignupButton').addEventListener('click',playerSignup);
@@ -1739,18 +1742,25 @@ function setupPlayerAccount(){
  $('cultureCodeRedeem').addEventListener('click',redeemUnifiedCode);
  $('cultureCodeInput').addEventListener('keydown',event=>{if(event.key==='Enter')redeemUnifiedCode();});
  renderPlayerAccount();
+ if(playerSyncInterval)clearInterval(playerSyncInterval);
+ playerSyncInterval=setInterval(async()=>{if(document.hidden||!readPlayerSession())return;try{await syncServerPlayerRewards(false);await loadServerGifts();}catch(error){console.warn('[UPO Player Sync]',error);}},60000);
 }
 async function restorePlayerAccountSession(){
  const session=readPlayerSession();renderPlayerAccount();
  if(!session)return;
+ try{await playerApiRequest('/api/auth/me');}
+ catch(error){
+  const status=$('playerAccountStatus');
+  if(!readPlayerSession()){if(status)status.textContent='Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để nhận quà server.';}
+  else if(status)status.textContent='Chưa thể xác minh phiên đăng nhập: '+error.message;
+  renderPlayerAccount();renderServerGiftList([]);return;
+ }
  try{
-  await playerApiRequest('/api/auth/me');
   await syncServerPlayerRewards(true);
   await loadServerGifts();
  }catch(error){
-  clearPlayerSession();renderPlayerAccount();
-  const status=$('playerAccountStatus');if(status)status.textContent='Phiên đăng nhập không còn hợp lệ. Hãy đăng nhập lại để nhận quà server.';
-  renderServerGiftList([]);
+  const status=$('playerAccountStatus');
+  if(status)status.textContent='✅ Đã đăng nhập. Nhưng chưa thể tải phần thưởng server: '+error.message;
  }
 }
 
