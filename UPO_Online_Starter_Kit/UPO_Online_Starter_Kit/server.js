@@ -435,6 +435,82 @@ async function supabaseAdminRole(userId) {
     : null;
 }
 
+async function supabaseRestRequest(resource, query = {}, options = {}) {
+  if (!isSupabaseConfigured()) throw Object.assign(new Error('Supabase chưa được cấu hình đầy đủ.'), { status: 503 });
+  const endpoint = new URL('/rest/v1/' + resource, SUPABASE_URL);
+  for (const [key, value] of Object.entries(query)) endpoint.searchParams.set(key, String(value));
+  const headers = { apikey: SUPABASE_SECRET_KEY, Accept: 'application/json' };
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+  if (options.prefer) headers.Prefer = options.prefer;
+  let response;
+  try {
+    response = await fetch(endpoint, { method: options.method || 'GET', headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: AbortSignal.timeout(12000) });
+  } catch {
+    throw Object.assign(new Error('Không thể kết nối Supabase Data API.'), { status: 502 });
+  }
+  const raw = await response.text();
+  let data = null;
+  try { data = raw ? JSON.parse(raw) : null; } catch {}
+  if (!response.ok) {
+    const message = data && (data.message || data.hint || data.details);
+    const status = response.status === 409 ? 409 : (response.status >= 400 && response.status < 500 ? 400 : 502);
+    throw Object.assign(new Error(message || 'Supabase Data API từ chối yêu cầu (' + response.status + ').'), { status });
+  }
+  return data;
+}
+
+async function requireAdmin(req) {
+  const user = await authenticatedSupabaseUser(req);
+  const role = await supabaseAdminRole(user.id);
+  if (!role) throw Object.assign(new Error('Tài khoản chưa được cấp quyền Admin.'), { status: 403 });
+  return { user, role };
+}
+
+async function adminAudit(adminId, action, targetType, targetId, details = {}) {
+  try {
+    await supabaseRestRequest('admin_audit_logs', {}, {
+      method: 'POST', prefer: 'return=minimal',
+      body: { admin_id: adminId, action, target_type: targetType, target_id: targetId ? String(targetId) : null, details }
+    });
+  } catch (error) {
+    console.error('[UPO Admin Audit] Could not write audit log:', error.message);
+  }
+}
+
+function adminRewards(input) {
+  const source = input && typeof input === 'object' ? input : {};
+  const coins = Number(source.coins ?? 0);
+  const diamonds = Number(source.diamonds ?? 0);
+  const tickets = Number(source.premium_tickets ?? 0);
+  if (!Number.isSafeInteger(coins) || coins < 0 || coins > 999999999999999 ||
+      !Number.isSafeInteger(diamonds) || diamonds < 0 || diamonds > 999999999999999 ||
+      !Number.isSafeInteger(tickets) || tickets < 0 || tickets > 999999999) {
+    throw Object.assign(new Error('Phần thưởng phải là số nguyên không âm hợp lệ.'), { status: 400 });
+  }
+  if (coins + diamonds + tickets === 0) {
+    throw Object.assign(new Error('Hãy nhập ít nhất một phần thưởng lớn hơn 0.'), { status: 400 });
+  }
+  return { coins, diamonds, premium_tickets: tickets };
+}
+
+function adminDate(value, fallback, fieldName) {
+  if (value === null || value === undefined || value === '') return fallback;
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) throw Object.assign(new Error('Ngày ' + fieldName + ' không hợp lệ.'), { status: 400 });
+  return date.toISOString();
+}
+
+async function adminJson(req, res, handler) {
+  try {
+    const admin = await requireAdmin(req);
+    return await handler(admin.user, admin.role);
+  } catch (error) {
+    return json(res, error.status || 500, { error: error.message || 'Lỗi xử lý Admin.' });
+  }
+}
+
 async function supabasePasswordLogin(email, password) {
   if (!isSupabaseConfigured()) {
     throw Object.assign(new Error('Supabase chưa được cấu hình đầy đủ trên máy chủ.'), { status: 503 });
@@ -464,7 +540,7 @@ async function supabasePasswordLogin(email, password) {
   return payload;
 }
 
-const ADMIN_HTML = "<!doctype html>\n<html lang=\"vi\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>UPO Admin Control Center</title>\n<style>\nbody{margin:0;padding:24px;background:#0b1220;color:#edf4ff;font:16px system-ui}main{max-width:760px;margin:30px auto}section{background:#17263b;border:1px solid #38506f;border-radius:16px;padding:22px;margin:16px 0}input,button{box-sizing:border-box;width:100%;padding:13px;margin:8px 0;border-radius:9px;border:1px solid #526783;font:inherit}input{background:#0c1728;color:white}button{background:#79aaff;color:#071426;font-weight:700;cursor:pointer}button.secondary{background:#30445f;color:white}.hidden{display:none!important}.muted{color:#aebed3}.status{padding:12px;background:#10243a;border-radius:9px;margin-top:12px;white-space:pre-wrap}.good{color:#9af0bf}.bad{color:#ffb8be}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.tile{padding:14px;background:#0d1b2d;border-radius:12px}\n</style></head><body><main>\n<h1>🛡️ UPO Admin Control Center</h1><p class=\"muted\">Bảng điều khiển quản trị server</p>\n<section id=\"login\"><h2>Đăng nhập chủ game</h2><form id=\"form\"><label>Email</label><input id=\"email\" type=\"email\" required autocomplete=\"username\"><label>Mật khẩu</label><input id=\"password\" type=\"password\" required autocomplete=\"current-password\"><button id=\"submit\">Đăng nhập</button></form><div id=\"loginStatus\" class=\"status\">Đăng nhập bằng tài khoản Supabase đã được cấp quyền Admin.</div></section>\n<section id=\"dash\" class=\"hidden\"><h2 id=\"hello\">Admin</h2><p id=\"account\" class=\"muted\"></p><div id=\"access\" class=\"status good\"></div>\n<div class=\"grid\"><div class=\"tile\"><h3>🎁 Gift Distributor</h3><p>Phát quà toàn server</p><small>API đang được xây dựng.</small></div><div class=\"tile\"><h3>🎟️ Code Generator</h3><p>Tạo Redeem Code</p><small>API đang được xây dựng.</small></div><div class=\"tile\"><h3>📢 Server Announcement</h3><p>Thông báo toàn server</p><small>API đang được xây dựng.</small></div><div class=\"tile\"><h3>📜 Admin History</h3><p>Lịch sử quản trị</p><small>API đang được xây dựng.</small></div></div>\n<button id=\"logout\" class=\"secondary\">Đăng xuất</button></section>\n<p class=\"muted\">Không chia sẻ mật khẩu hoặc API Secret Key. Quyền Admin luôn được kiểm tra trên server.</p></main>\n<script>\n(function(){\n const $=id=>document.getElementById(id), tokenKey=\"upo_admin_access_token\", refreshKey=\"upo_admin_refresh_token\";\n let token=sessionStorage.getItem(tokenKey)||\"\";\n function clear(){token=\"\";sessionStorage.removeItem(tokenKey);sessionStorage.removeItem(refreshKey);}\n function showLogin(msg){$(\"dash\").classList.add(\"hidden\");$(\"login\").classList.remove(\"hidden\");if(msg){$(\"loginStatus\").textContent=msg;$(\"loginStatus\").className=\"status bad\";}}\n function showDashboard(d){\n  if(!d||!d.isAdmin){clear();showLogin(\"Tài khoản chưa có quyền Admin. Kiểm tra bản ghi admin_roles.\");return;}\n  $(\"login\").classList.add(\"hidden\");$(\"dash\").classList.remove(\"hidden\");\n  $(\"hello\").textContent=d.role===\"owner\"?\"Xin chào, Owner!\":\"Xin chào, Admin!\";\n  $(\"account\").textContent=d.user&&d.user.email?d.user.email:\"\";\n  $(\"access\").textContent=\"Quyền \"+d.role.toUpperCase()+\" đã được server xác minh. Các công cụ phát quà sẽ mở ở giai đoạn tiếp theo.\";\n }\n async function check(){\n  const r=await fetch(\"/api/admin/me\",{headers:{Authorization:\"Bearer \"+token},cache:\"no-store\"});\n  const d=await r.json().catch(()=>({}));\n  if(!r.ok)throw Error(d.error||\"Không thể xác minh quyền Admin.\");\n  showDashboard(d);\n }\n $(\"form\").addEventListener(\"submit\",async e=>{\n  e.preventDefault();$(\"submit\").disabled=true;$(\"submit\").textContent=\"Đang xác thực...\";\n  try{\n   const r=await fetch(\"/api/auth/login\",{method:\"POST\",headers:{\"Content-Type\":\"application/json\"},body:JSON.stringify({email:$(\"email\").value.trim(),password:$(\"password\").value}),cache:\"no-store\"});\n   const d=await r.json().catch(()=>({}));\n   if(!r.ok)throw Error(d.error||\"Đăng nhập thất bại.\");\n   if(!d.access_token)throw Error(\"Không nhận được access token.\");\n   token=d.access_token;sessionStorage.setItem(tokenKey,token);\n   if(d.refresh_token)sessionStorage.setItem(refreshKey,d.refresh_token);\n   await check();$(\"password\").value=\"\";\n  }catch(err){clear();showLogin(err.message);}\n  finally{$(\"submit\").disabled=false;$(\"submit\").textContent=\"Đăng nhập\";}\n });\n $(\"logout\").addEventListener(\"click\",async()=>{\n  try{if(token)await fetch(\"/api/auth/logout\",{method:\"POST\",headers:{Authorization:\"Bearer \"+token}});}catch(err){}\n  clear();showLogin(\"Đã đăng xuất.\");\n });\n if(token)check().catch(err=>{clear();showLogin(err.message);});\n})();\n</script></body></html>";
+const ADMIN_HTML = "<!doctype html>\n<html lang=\"vi\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>UPO Admin Control Center</title>\n<style>\nbody{margin:0;padding:22px;background:#0b1220;color:#edf4ff;font:16px system-ui}main{max-width:1120px;margin:22px auto}header,.panel{background:#17263b;border:1px solid #38506f;border-radius:16px;padding:20px;margin:14px 0}h1{font-size:clamp(25px,4vw,36px)}.muted,small{color:#aebed3}.hidden{display:none!important}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:12px}label{display:block;font-size:13px;margin-top:8px}input,textarea{box-sizing:border-box;width:100%;padding:11px;margin:5px 0 8px;border:1px solid #526783;border-radius:9px;background:#0c1728;color:white;font:inherit}textarea{min-height:75px}button{border:0;border-radius:9px;padding:11px 14px;margin:5px 4px 5px 0;background:#80adff;color:#071426;font-weight:800;cursor:pointer}button.secondary{background:#30445f;color:white}.status{padding:11px;background:#10243a;border-radius:9px;margin-top:10px;white-space:pre-wrap}.good{color:#9af0bf}.bad{color:#ffb8be}.item{background:#0c1b2d;border:1px solid #2c425f;border-radius:10px;padding:12px;margin:8px 0}.item pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#b6c6dc;font-size:12px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}.check{display:flex;align-items:center;gap:8px}.check input{width:auto}.pill{display:inline-block;background:#174434;color:#a9f1c8;border-radius:99px;padding:6px 10px;font-size:11px;font-weight:800}@media(max-width:560px){body{padding:12px}.pair{grid-template-columns:1fr}}\n</style></head><body><main>\n<header><small>ULTIMATE PACK OPENER · SERVER ADMIN</small><h1>🛡️ Admin Control Center</h1><p class=\"muted\">Quản trị quà, mã Redeem và thông báo toàn server</p></header>\n<section id=\"login\" class=\"panel\"><h2>Đăng nhập chủ game</h2><p class=\"muted\">Dùng email và mật khẩu Supabase Auth đã được cấp quyền trong admin_roles.</p><form id=\"loginForm\"><label>Email</label><input id=\"email\" type=\"email\" required autocomplete=\"username\"><label>Mật khẩu</label><input id=\"password\" type=\"password\" required autocomplete=\"current-password\"><button id=\"loginButton\">Đăng nhập</button></form><div id=\"loginStatus\" class=\"status\">Mật khẩu không được lưu trong trình duyệt.</div></section>\n<section id=\"dashboard\" class=\"hidden\">\n<div class=\"panel\"><span id=\"rolePill\" class=\"pill\">OWNER</span><h2 id=\"welcome\">Owner dashboard</h2><p id=\"account\" class=\"muted\"></p><div id=\"accessStatus\" class=\"status good\"></div><button id=\"refreshButton\" class=\"secondary\">Làm mới dữ liệu</button><button id=\"logoutButton\" class=\"secondary\">Đăng xuất</button></div>\n<div class=\"grid\">\n<section class=\"panel\"><h2>🎁 Gift Distributor</h2><p class=\"muted\">Tạo quà chung cho người chơi toàn server.</p><form id=\"giftForm\"><label>Tên gói quà</label><input id=\"giftTitle\" required maxlength=\"100\" placeholder=\"UPO GLOBAL GIFT\"><label>Lời nhắn</label><textarea id=\"giftMessage\" maxlength=\"500\"></textarea><div class=\"pair\"><div><label>Coins</label><input id=\"giftCoins\" type=\"number\" min=\"0\" step=\"1\" value=\"0\"></div><div><label>Diamonds</label><input id=\"giftDiamonds\" type=\"number\" min=\"0\" step=\"1\" value=\"0\"></div></div><label>Premium Tickets</label><input id=\"giftTickets\" type=\"number\" min=\"0\" step=\"1\" value=\"0\"><div class=\"pair\"><div><label>Bắt đầu</label><input id=\"giftStart\" type=\"datetime-local\"></div><div><label>Kết thúc</label><input id=\"giftEnd\" type=\"datetime-local\"></div></div><div class=\"check\"><input id=\"giftPublish\" type=\"checkbox\"><label for=\"giftPublish\">Phát hành ngay</label></div><button>Tạo quà server</button></form><div id=\"giftStatus\" class=\"status\">Hỗ trợ Coins, Diamonds và Premium Tickets.</div></section>\n<section class=\"panel\"><h2>🎟️ Code Generator</h2><p class=\"muted\">Tạo mã Redeem giới hạn lượt và thời hạn.</p><form id=\"codeForm\"><label>Mã (để trống để tự tạo)</label><input id=\"codeValue\" maxlength=\"32\" placeholder=\"UPONEWYEAR2027\"><div class=\"pair\"><div><label>Coins</label><input id=\"codeCoins\" type=\"number\" min=\"0\" step=\"1\" value=\"0\"></div><div><label>Diamonds</label><input id=\"codeDiamonds\" type=\"number\" min=\"0\" step=\"1\" value=\"0\"></div></div><label>Premium Tickets</label><input id=\"codeTickets\" type=\"number\" min=\"0\" step=\"1\" value=\"0\"><div class=\"pair\"><div><label>Tổng lượt dùng (trống = không giới hạn)</label><input id=\"codeMaxUses\" type=\"number\" min=\"1\" max=\"1000000\"></div><div><label>Hết hạn</label><input id=\"codeExpiry\" type=\"datetime-local\"></div></div><div class=\"check\"><input id=\"codeActivate\" type=\"checkbox\"><label for=\"codeActivate\">Kích hoạt ngay</label></div><button>Tạo Redeem Code</button></form><div id=\"codeStatus\" class=\"status\">Mỗi tài khoản chỉ đổi mã một lần.</div></section>\n<section class=\"panel\"><h2>📢 Server Announcement</h2><form id=\"announcementForm\"><label>Tiêu đề</label><input id=\"announcementTitle\" required maxlength=\"100\"><label>Nội dung</label><textarea id=\"announcementBody\" required maxlength=\"2000\"></textarea><div class=\"pair\"><div><label>Bắt đầu</label><input id=\"announcementStart\" type=\"datetime-local\"></div><div><label>Kết thúc</label><input id=\"announcementEnd\" type=\"datetime-local\"></div></div><div class=\"check\"><input id=\"announcementPublish\" type=\"checkbox\"><label for=\"announcementPublish\">Đăng ngay</label></div><button>Tạo thông báo</button></form><div id=\"announcementStatus\" class=\"status\">Bảng tin trong game sẽ được tích hợp ở bước tiếp theo.</div></section>\n<section class=\"panel\"><h2>📜 Admin History</h2><button id=\"historyRefresh\" class=\"secondary\">Tải lịch sử</button><div id=\"historyList\"></div></section>\n</div>\n<div class=\"grid\"><section class=\"panel\"><h2>🎁 Quà đã tạo</h2><div id=\"giftList\"></div></section><section class=\"panel\"><h2>🎟️ Redeem Codes</h2><div id=\"codeList\"></div></section><section class=\"panel\"><h2>📢 Thông báo</h2><div id=\"announcementList\"></div></section></div>\n</section><p class=\"muted\">Secret Key chỉ nằm trên backend Render. Không cấp quà hoặc cộng tiền từ trình duyệt.</p></main>\n<script>\n(function(){\n const $=id=>document.getElementById(id), tokenKey=\"upo_admin_access_token\",refreshKey=\"upo_admin_refresh_token\";let token=sessionStorage.getItem(tokenKey)||\"\";\n function msg(id,value,kind){$(id).textContent=value;$(id).className=\"status\"+(kind?\" \"+kind:\"\");}\n function date(id){const v=$(id).value;return v?new Date(v).toISOString():null;}\n function rewards(prefix){return {coins:Number($(prefix+\"Coins\").value||0),diamonds:Number($(prefix+\"Diamonds\").value||0),premium_tickets:Number($(prefix+\"Tickets\").value||0)};}\n function clear(){token=\"\";sessionStorage.removeItem(tokenKey);sessionStorage.removeItem(refreshKey);}\n function showLogin(error){$(\"dashboard\").classList.add(\"hidden\");$(\"login\").classList.remove(\"hidden\");if(error)msg(\"loginStatus\",error,\"bad\");}\n async function api(path,options){options=options||{};options.headers=Object.assign({\"Content-Type\":\"application/json\",\"Authorization\":\"Bearer \"+token},options.headers||{});options.cache=\"no-store\";const r=await fetch(path,options);const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||\"Yêu cầu thất bại (\"+r.status+\").\");return d;}\n function showDashboard(d){if(!d||!d.isAdmin){clear();showLogin(\"Tài khoản chưa có quyền Admin trong admin_roles.\");return;}$(\"login\").classList.add(\"hidden\");$(\"dashboard\").classList.remove(\"hidden\");$(\"welcome\").textContent=d.role===\"owner\"?\"Xin chào, Owner!\":\"Xin chào, Admin!\";$(\"rolePill\").textContent=String(d.role).toUpperCase();$(\"account\").textContent=d.user&&d.user.email?d.user.email:\"\";msg(\"accessStatus\",\"Quyền \"+String(d.role).toUpperCase()+\" đã được server xác minh.\",\"good\");}\n async function check(){const d=await api(\"/api/admin/me\");showDashboard(d);if(d.isAdmin)await loadAll();}\n async function login(email,password){const r=await fetch(\"/api/auth/login\",{method:\"POST\",headers:{\"Content-Type\":\"application/json\"},body:JSON.stringify({email,password}),cache:\"no-store\"});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||\"Đăng nhập thất bại.\");if(!d.access_token)throw Error(\"Supabase không trả access token.\");token=d.access_token;sessionStorage.setItem(tokenKey,token);if(d.refresh_token)sessionStorage.setItem(refreshKey,d.refresh_token);await check();}\n function renderList(target,rows,titleKey,details,pathFor){const root=$(target);root.replaceChildren();if(!rows.length){root.textContent=\"Chưa có dữ liệu.\";return;}rows.forEach(row=>{const item=document.createElement(\"div\");item.className=\"item\";const strong=document.createElement(\"strong\");strong.textContent=row[titleKey]||row.code||\"Mục\";item.appendChild(strong);const pre=document.createElement(\"pre\");pre.textContent=details(row);item.appendChild(pre);const button=document.createElement(\"button\");button.className=\"secondary\";button.textContent=(row.is_published||row.is_active)?\"Tạm dừng\":\"Kích hoạt / Phát hành\";button.addEventListener(\"click\",async()=>{try{await api(pathFor(row),{method:\"PATCH\",body:JSON.stringify({active:!(row.is_published||row.is_active)})});await loadAll();}catch(e){alert(e.message);}});item.appendChild(button);root.appendChild(item);});}\n async function loadHistory(){const d=await api(\"/api/admin/history\");const root=$(\"historyList\");root.replaceChildren();(d.items||[]).forEach(row=>{const p=document.createElement(\"div\");p.className=\"item\";p.textContent=row.action+\" · \"+row.target_type+\" · \"+row.created_at+\" · \"+JSON.stringify(row.details);root.appendChild(p);});if(!root.children.length)root.textContent=\"Chưa có hoạt động quản trị.\";}\n async function loadAll(){try{const [g,c,a]=await Promise.all([api(\"/api/admin/gifts\"),api(\"/api/admin/codes\"),api(\"/api/admin/announcements\")]);renderList(\"giftList\",g.items||[],\"title\",r=>\"Trạng thái: \"+(r.is_published?\"Đã phát hành\":\"Bản nháp\")+\"\\n\"+JSON.stringify(r.rewards)+\"\\nTạo: \"+r.created_at,r=>\"/api/admin/gifts/\"+r.id+\"/publish\");renderList(\"codeList\",c.items||[],\"code\",r=>\"Trạng thái: \"+(r.is_active?\"Hoạt động\":\"Tạm dừng\")+\"\\n\"+JSON.stringify(r.rewards)+\"\\nLượt: \"+r.uses_count+\"/\"+(r.max_uses===null?\"∞\":r.max_uses),r=>\"/api/admin/codes/\"+r.id+\"/status\");renderList(\"announcementList\",a.items||[],\"title\",r=>\"Trạng thái: \"+(r.is_published?\"Đã đăng\":\"Bản nháp\")+\"\\n\"+r.body,r=>\"/api/admin/announcements/\"+r.id+\"/publish\");await loadHistory();}catch(e){msg(\"accessStatus\",e.message,\"bad\");}}\n $(\"loginForm\").addEventListener(\"submit\",async e=>{e.preventDefault();$(\"loginButton\").disabled=true;msg(\"loginStatus\",\"Đang xác thực...\");try{await login($(\"email\").value.trim(),$(\"password\").value);$(\"password\").value=\"\";}catch(err){clear();msg(\"loginStatus\",err.message,\"bad\");}finally{$(\"loginButton\").disabled=false;}});\n $(\"logoutButton\").addEventListener(\"click\",async()=>{try{await api(\"/api/auth/logout\",{method:\"POST\"});}catch(e){}clear();showLogin(\"Đã đăng xuất.\");$(\"password\").value=\"\";});\n $(\"refreshButton\").addEventListener(\"click\",loadAll);$(\"historyRefresh\").addEventListener(\"click\",()=>loadHistory());\n $(\"giftForm\").addEventListener(\"submit\",async e=>{e.preventDefault();try{const body={title:$(\"giftTitle\").value.trim(),message:$(\"giftMessage\").value.trim(),rewards:rewards(\"gift\"),starts_at:date(\"giftStart\"),ends_at:date(\"giftEnd\"),publish:$(\"giftPublish\").checked};const d=await api(\"/api/admin/gifts\",{method:\"POST\",body:JSON.stringify(body)});msg(\"giftStatus\",\"Đã tạo quà: \"+d.item.title,\"good\");e.target.reset();$(\"giftCoins\").value=$(\"giftDiamonds\").value=$(\"giftTickets\").value=\"0\";await loadAll();}catch(err){msg(\"giftStatus\",err.message,\"bad\");}});\n $(\"codeForm\").addEventListener(\"submit\",async e=>{e.preventDefault();try{const body={code:$(\"codeValue\").value.trim(),rewards:rewards(\"code\"),max_uses:$(\"codeMaxUses\").value?Number($(\"codeMaxUses\").value):null,expires_at:date(\"codeExpiry\"),activate:$(\"codeActivate\").checked};const d=await api(\"/api/admin/codes\",{method:\"POST\",body:JSON.stringify(body)});msg(\"codeStatus\",\"Đã tạo mã: \"+d.item.code,\"good\");e.target.reset();$(\"codeCoins\").value=$(\"codeDiamonds\").value=$(\"codeTickets\").value=\"0\";await loadAll();}catch(err){msg(\"codeStatus\",err.message,\"bad\");}});\n $(\"announcementForm\").addEventListener(\"submit\",async e=>{e.preventDefault();try{const body={title:$(\"announcementTitle\").value.trim(),body:$(\"announcementBody\").value.trim(),starts_at:date(\"announcementStart\"),ends_at:date(\"announcementEnd\"),publish:$(\"announcementPublish\").checked};const d=await api(\"/api/admin/announcements\",{method:\"POST\",body:JSON.stringify(body)});msg(\"announcementStatus\",\"Đã tạo thông báo: \"+d.item.title,\"good\");e.target.reset();await loadAll();}catch(err){msg(\"announcementStatus\",err.message,\"bad\");}});\n if(token)check().catch(err=>{clear();showLogin(err.message);});\n})();\n</script></body></html>";
 
 const server = http.createServer(async (req, res) => {
   // Serve the game from this server's own URL. Block cross-origin browser requests;
@@ -642,6 +718,127 @@ const server = http.createServer(async (req, res) => {
     } catch (error) {
       return json(res, error.status || 500, { error: error.message || 'Không thể xác minh quyền Admin.' });
     }
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/admin/gifts') {
+    return adminJson(req, res, async () => {
+      const items = await supabaseRestRequest('server_gifts', { select: 'id,title,message,rewards,starts_at,ends_at,is_published,created_at', order: 'created_at.desc', limit: '50' });
+      return json(res, 200, { ok: true, items: items || [] });
+    });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/admin/gifts') {
+    return adminJson(req, res, async (user) => {
+      const body = await readBody(req);
+      const title = cleanText(body.title, 100);
+      const message = cleanText(body.message, 500);
+      if (!title) return json(res, 400, { error: 'Tên gói quà không được để trống.' });
+      const rewards = adminRewards(body.rewards);
+      const startsAt = adminDate(body.starts_at, new Date().toISOString(), 'bắt đầu');
+      const endsAt = adminDate(body.ends_at, null, 'kết thúc');
+      if (endsAt && new Date(endsAt) <= new Date(startsAt)) return json(res, 400, { error: 'Ngày kết thúc phải sau ngày bắt đầu.' });
+      const rows = await supabaseRestRequest('server_gifts', {}, { method: 'POST', prefer: 'return=representation',
+        body: { title, message, rewards, starts_at: startsAt, ends_at: endsAt, is_published: body.publish === true, created_by: user.id } });
+      const item = Array.isArray(rows) ? rows[0] : rows;
+      await adminAudit(user.id, 'gift.create', 'server_gift', item && item.id, { title, rewards, published: body.publish === true });
+      return json(res, 201, { ok: true, item });
+    });
+  }
+
+  const adminGiftPublishMatch = url.pathname.match(new RegExp('^/api/admin/gifts/([0-9a-f-]{36})/publish$', 'i'));
+  if (req.method === 'PATCH' && adminGiftPublishMatch) {
+    return adminJson(req, res, async (user) => {
+      const body = await readBody(req);
+      const rows = await supabaseRestRequest('server_gifts', { id: 'eq.' + adminGiftPublishMatch[1] }, { method: 'PATCH', prefer: 'return=representation', body: { is_published: body.active === true } });
+      const item = Array.isArray(rows) ? rows[0] : rows;
+      if (!item) return json(res, 404, { error: 'Không tìm thấy gói quà.' });
+      await adminAudit(user.id, body.active === true ? 'gift.publish' : 'gift.unpublish', 'server_gift', item.id, { title: item.title });
+      return json(res, 200, { ok: true, item });
+    });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/admin/codes') {
+    return adminJson(req, res, async () => {
+      const items = await supabaseRestRequest('redeem_codes', { select: 'id,code,rewards,max_uses,uses_count,starts_at,expires_at,is_active,created_at', order: 'created_at.desc', limit: '100' });
+      return json(res, 200, { ok: true, items: items || [] });
+    });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/admin/codes') {
+    return adminJson(req, res, async (user) => {
+      const body = await readBody(req);
+      const code = cleanText(body.code || ('UPO-' + crypto.randomBytes(5).toString('hex')), 32).toUpperCase();
+      if (!/^[A-Z0-9_-]{4,32}$/.test(code)) return json(res, 400, { error: 'Mã chỉ gồm 4–32 ký tự A–Z, 0–9, gạch ngang hoặc gạch dưới.' });
+      const rewards = adminRewards(body.rewards);
+      let maxUses = null;
+      if (body.max_uses !== null && body.max_uses !== undefined && body.max_uses !== '') {
+        maxUses = Number(body.max_uses);
+        if (!Number.isSafeInteger(maxUses) || maxUses < 1 || maxUses > 1000000) return json(res, 400, { error: 'Tổng lượt dùng phải từ 1 đến 1.000.000 hoặc để trống.' });
+      }
+      const startsAt = adminDate(body.starts_at, new Date().toISOString(), 'bắt đầu');
+      const expiresAt = adminDate(body.expires_at, null, 'hết hạn');
+      if (expiresAt && new Date(expiresAt) <= new Date(startsAt)) return json(res, 400, { error: 'Ngày hết hạn phải sau ngày bắt đầu.' });
+      const rows = await supabaseRestRequest('redeem_codes', {}, { method: 'POST', prefer: 'return=representation',
+        body: { code, rewards, max_uses: maxUses, starts_at: startsAt, expires_at: expiresAt, is_active: body.activate === true, created_by: user.id } });
+      const item = Array.isArray(rows) ? rows[0] : rows;
+      await adminAudit(user.id, 'code.create', 'redeem_code', item && item.id, { code, rewards, max_uses: maxUses, active: body.activate === true });
+      return json(res, 201, { ok: true, item });
+    });
+  }
+
+  const adminCodeStatusMatch = url.pathname.match(new RegExp('^/api/admin/codes/([0-9a-f-]{36})/status$', 'i'));
+  if (req.method === 'PATCH' && adminCodeStatusMatch) {
+    return adminJson(req, res, async (user) => {
+      const body = await readBody(req);
+      const rows = await supabaseRestRequest('redeem_codes', { id: 'eq.' + adminCodeStatusMatch[1] }, { method: 'PATCH', prefer: 'return=representation', body: { is_active: body.active === true } });
+      const item = Array.isArray(rows) ? rows[0] : rows;
+      if (!item) return json(res, 404, { error: 'Không tìm thấy Redeem Code.' });
+      await adminAudit(user.id, body.active === true ? 'code.activate' : 'code.deactivate', 'redeem_code', item.id, { code: item.code });
+      return json(res, 200, { ok: true, item });
+    });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/admin/announcements') {
+    return adminJson(req, res, async () => {
+      const items = await supabaseRestRequest('server_announcements', { select: 'id,title,body,starts_at,ends_at,is_published,created_at', order: 'created_at.desc', limit: '50' });
+      return json(res, 200, { ok: true, items: items || [] });
+    });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/admin/announcements') {
+    return adminJson(req, res, async (user) => {
+      const body = await readBody(req);
+      const title = cleanText(body.title, 100);
+      const message = cleanText(body.body, 2000);
+      if (!title || !message) return json(res, 400, { error: 'Tiêu đề và nội dung không được để trống.' });
+      const startsAt = adminDate(body.starts_at, new Date().toISOString(), 'bắt đầu');
+      const endsAt = adminDate(body.ends_at, null, 'kết thúc');
+      if (endsAt && new Date(endsAt) <= new Date(startsAt)) return json(res, 400, { error: 'Ngày kết thúc phải sau ngày bắt đầu.' });
+      const rows = await supabaseRestRequest('server_announcements', {}, { method: 'POST', prefer: 'return=representation',
+        body: { title, body: message, starts_at: startsAt, ends_at: endsAt, is_published: body.publish === true, created_by: user.id } });
+      const item = Array.isArray(rows) ? rows[0] : rows;
+      await adminAudit(user.id, 'announcement.create', 'announcement', item && item.id, { title, published: body.publish === true });
+      return json(res, 201, { ok: true, item });
+    });
+  }
+
+  const adminAnnouncementPublishMatch = url.pathname.match(new RegExp('^/api/admin/announcements/([0-9a-f-]{36})/publish$', 'i'));
+  if (req.method === 'PATCH' && adminAnnouncementPublishMatch) {
+    return adminJson(req, res, async (user) => {
+      const body = await readBody(req);
+      const rows = await supabaseRestRequest('server_announcements', { id: 'eq.' + adminAnnouncementPublishMatch[1] }, { method: 'PATCH', prefer: 'return=representation', body: { is_published: body.active === true } });
+      const item = Array.isArray(rows) ? rows[0] : rows;
+      if (!item) return json(res, 404, { error: 'Không tìm thấy thông báo.' });
+      await adminAudit(user.id, body.active === true ? 'announcement.publish' : 'announcement.unpublish', 'announcement', item.id, { title: item.title });
+      return json(res, 200, { ok: true, item });
+    });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/admin/history') {
+    return adminJson(req, res, async () => {
+      const items = await supabaseRestRequest('admin_audit_logs', { select: 'id,admin_id,action,target_type,target_id,details,created_at', order: 'created_at.desc', limit: '100' });
+      return json(res, 200, { ok: true, items: items || [] });
+    });
   }
 
   pruneRooms();
