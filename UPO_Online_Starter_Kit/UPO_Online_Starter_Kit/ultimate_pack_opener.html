@@ -1089,6 +1089,10 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
    <h3>🛠️ Cải tiến hệ thống</h3>
    <p>Thêm nút Tin tức cạnh Tài khoản và Cài đặt. Giữ nguyên bộ sưu tập, các tính năng cũ, Player Trading LAN và đường dẫn website.</p>
   </article>
+  <section id="serverNewsSection" aria-live="polite" style="margin:12px 0 16px">
+   <div class="upo-modal-head"><div><small>SERVER LIVE · ASIA/HO_CHI_MINH</small><h3>📢 THÔNG BÁO TỪ NHÀ PHÁT HÀNH</h3></div></div>
+   <div id="serverNewsList"><p class="tiny">Đang tải thông báo từ máy chủ...</p></div>
+  </section>
   <div class="upo-modal-actions"><button type="button" class="secondary" data-close-news>ĐÓNG</button></div>
  </section>
 </div>
@@ -1732,6 +1736,26 @@ function updateRivalTeamFromPicker(event){
  else ids=ids.filter(x=>x!==id);
  state.rival.selectedCardIds=ids;renderUniversalTeam();save();
 }
+async function loadServerAnnouncements(){
+ const host=$('serverNewsList');if(!host)return;
+ try{
+  const response=await fetch('/api/announcements',{cache:'no-store'});
+  if(!response.ok)throw new Error('HTTP '+response.status);
+  const data=await response.json();const items=Array.isArray(data.items)?data.items:[];
+  host.replaceChildren();
+  if(!items.length){const empty=document.createElement('p');empty.className='tiny';empty.textContent='Hiện chưa có thông báo nào đang được phát hành.';host.appendChild(empty);return;}
+  items.forEach(item=>{
+   const article=document.createElement('article');article.className='news-entry';
+   const stamp=document.createElement('span');stamp.className='achievement';
+   const start=item.starts_at?new Date(item.starts_at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}):'Đang phát hành';
+   stamp.textContent='📅 '+start+' · SERVER';article.appendChild(stamp);
+   const title=document.createElement('h3');title.textContent='📢 '+String(item.title||'Thông báo');article.appendChild(title);
+   const body=document.createElement('p');body.style.whiteSpace='pre-wrap';body.textContent=String(item.body||'');article.appendChild(body);
+   if(item.ends_at){const end=document.createElement('small');end.textContent='Kết thúc: '+new Date(item.ends_at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'});article.appendChild(end);}
+   host.appendChild(article);
+  });
+ }catch(error){host.replaceChildren();const message=document.createElement('p');message.className='tiny';message.textContent='Chưa tải được thông báo máy chủ. Tin tức có sẵn vẫn xem được; thử mở lại sau.';host.appendChild(message);console.warn('[UPO announcements]',error);}
+}
 function setupRivalFeatures(){
  state.rival={...defaultState().rival,...(state.rival||{})};
  state.rival.selectedCardIds=Array.isArray(state.rival.selectedCardIds)?state.rival.selectedCardIds.slice(0,11):[];
@@ -1743,7 +1767,8 @@ function setupRivalFeatures(){
  });
  $('rivalClearTeam').addEventListener('click',()=>{state.rival.selectedCardIds=[];renderUniversalTeam();save();});
  $('rivalClaimLogin').addEventListener('click',claimRivalLoginReward);
- $('newsOpen').addEventListener('click',()=>{$('newsModal').hidden=false;$('newsModal').setAttribute('aria-hidden','false');playUpoSound('click');});
+ $('newsOpen').addEventListener('click',()=>{$('newsModal').hidden=false;$('newsModal').setAttribute('aria-hidden','false');loadServerAnnouncements();playUpoSound('click');});
+ loadServerAnnouncements();setInterval(loadServerAnnouncements,60000);
  document.querySelectorAll('[data-close-news]').forEach(b=>b.addEventListener('click',()=>{$('newsModal').hidden=true;$('newsModal').setAttribute('aria-hidden','true');}));
  document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('newsModal').hidden=true;$('newsModal').setAttribute('aria-hidden','true');}});
  renderUniversalTeam();renderRivalLoginRewards();
