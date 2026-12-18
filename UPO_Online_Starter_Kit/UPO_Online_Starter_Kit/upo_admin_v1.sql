@@ -53,6 +53,7 @@ grant select on table public.server_announcements to authenticated;
 grant select, insert, update, delete on table
   public.server_announcements, public.admin_audit_logs
 to service_role;
+grant usage, select on sequence public.admin_audit_logs_id_seq to service_role;
 
 drop policy if exists "Players can read active announcements"
   on public.server_announcements;
@@ -98,8 +99,8 @@ begin
 
   if jsonb_typeof(v_gift.rewards) <> 'object'
      or exists (
-       select 1 from jsonb_object_keys(v_gift.rewards) as k
-       where k not in ('coins', 'diamonds', 'premium_tickets')
+       select 1 from jsonb_object_keys(v_gift.rewards) as keys(key)
+       where key not in ('coins', 'diamonds', 'premium_tickets')
      )
      or coalesce(v_gift.rewards->>'coins', '0') !~ '^[0-9]{1,15}$'
      or coalesce(v_gift.rewards->>'diamonds', '0') !~ '^[0-9]{1,15}$'
@@ -188,8 +189,8 @@ begin
 
   if jsonb_typeof(v_code.rewards) <> 'object'
      or exists (
-       select 1 from jsonb_object_keys(v_code.rewards) as k
-       where k not in ('coins', 'diamonds', 'premium_tickets')
+       select 1 from jsonb_object_keys(v_code.rewards) as keys(key)
+       where key not in ('coins', 'diamonds', 'premium_tickets')
      )
      or coalesce(v_code.rewards->>'coins', '0') !~ '^[0-9]{1,15}$'
      or coalesce(v_code.rewards->>'diamonds', '0') !~ '^[0-9]{1,15}$'
