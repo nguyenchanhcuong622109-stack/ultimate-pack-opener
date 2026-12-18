@@ -724,6 +724,49 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  if (req.method === 'POST' && url.pathname === '/api/auth/signup') {
+    if (rateLimited(req, 'supabase-signup', 5, 15 * 60_000)) {
+      return json(res, 429, { error: 'Bạn tạo tài khoản quá nhanh. Hãy thử lại sau.' });
+    }
+    if (!isSupabaseConfigured()) return json(res, 503, { error: 'Supabase chưa được cấu hình.' });
+    const body = await readBody(req);
+    const email = cleanText(body.email, 254).toLowerCase();
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8 || password.length > 256) {
+      return json(res, 400, { error: 'Email chưa hợp lệ hoặc mật khẩu chưa đủ 8 ký tự.' });
+    }
+    let response;
+    try {
+      response = await fetch(new URL('/auth/v1/signup', SUPABASE_URL), {
+        method: 'POST',
+        headers: { apikey: SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+        signal: AbortSignal.timeout(12000)
+      });
+    } catch {
+      return json(res, 502, { error: 'Không thể kết nối Supabase để tạo tài khoản.' });
+    }
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const status = response.status === 429 ? 429 : (response.status >= 500 ? 502 : 400);
+      const rawMessage = String(payload.msg || payload.message || payload.error_description || '');
+      const message = /already registered|already been registered|user already exists/i.test(rawMessage)
+        ? 'Email này đã có tài khoản. Hãy đăng nhập thay vì tạo tài khoản mới.'
+        : (response.status === 429 ? 'Supabase đang giới hạn đăng ký. Hãy thử lại sau.' : 'Không thể tạo tài khoản. Kiểm tra email, mật khẩu và cài đặt đăng ký Supabase.');
+      return json(res, status, { error: message });
+    }
+    return json(res, 200, {
+      ok: true,
+      access_token: payload.access_token || null,
+      refresh_token: payload.refresh_token || null,
+      expires_in: payload.expires_in || null,
+      token_type: payload.token_type || 'bearer',
+      user: payload.user ? { id: payload.user.id, email: payload.user.email || email } :
+        (payload.id ? { id: payload.id, email: payload.email || email } : null),
+      needs_email_confirmation: !payload.access_token
+    });
+  }
+
   if (req.method === 'POST' && url.pathname === '/api/auth/refresh') {
     if (rateLimited(req, 'supabase-refresh', 20, 60_000)) {
       return json(res, 429, { error: 'Bạn làm mới phiên quá nhanh. Hãy thử lại sau.' });
