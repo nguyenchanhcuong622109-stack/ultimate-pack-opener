@@ -1,8 +1,8 @@
 {
   "name": "ultimate-pack-opener",
-  "version": "13.1.2",
+  "version": "13.1.3",
   "private": true,
-  "description": "Ultimate Pack Opener 13.1.2 — Compact UI / Mobile Revolution; responsive five-tab navigation and mobile-first layout, preserving UPO 12.9.0 gameplay and save compatibility.",
+  "description": "Ultimate Pack Opener 13.1.3 — Compact UI / Mobile Revolution; responsive five-tab navigation and mobile-first layout, preserving UPO 12.9.0 gameplay and save compatibility.",
   "scripts": {
     "start": "node server.js",
     "start:wifi": "node server.js"
