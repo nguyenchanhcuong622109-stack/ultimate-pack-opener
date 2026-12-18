@@ -1763,7 +1763,7 @@ function setupExchangeCenter(){
  showExchangeHub('home');
 }
 
-load();setupRivalFeatures();setupExchangeCenter();ensureWeekend129State();guideSetup();initPerformanceMode();$('performanceMode').addEventListener('change',e=>applyPerformanceMode(e.target.value));if(!state.daily||state.daily.date!==today())state.daily=freshDaily();if(!state.market||state.market.date!==today())state.market=freshMarket();migrateBossRaids();ensureStarterGift();choosePack(state.selectedPack in DATA?state.selectedPack:'pokemon');renderAll();save();restorePlayerTradeSession();initSaveProtection();document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});window.addEventListener('pagehide',save);
+load();ensureWeekend129State();guideSetup();initPerformanceMode();$('performanceMode').addEventListener('change',e=>applyPerformanceMode(e.target.value));if(!state.daily||state.daily.date!==today())state.daily=freshDaily();if(!state.market||state.market.date!==today())state.market=freshMarket();migrateBossRaids();ensureStarterGift();choosePack(state.selectedPack in DATA?state.selectedPack:'pokemon');renderAll();save();restorePlayerTradeSession();initSaveProtection();document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});window.addEventListener('pagehide',save);
 
 
 // ---------------- PvP 8.0: rank, rarity skills and rewards ----------------
@@ -2172,6 +2172,17 @@ if(location.protocol==='http:'||location.protocol==='https:')tournamentRefreshPu
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamentSession)tournamentPoll();});
 
 </script>
+
+<script>
+/* Isolate new 13.1.0 feature initialization from the core game boot. */
+(function initUpo131FeaturesSafely(){
+  try { setupRivalFeatures(); }
+  catch (error) { console.error('[UPO Rival setup]', error); }
+  try { setupExchangeCenter(); }
+  catch (error) { console.error('[UPO Exchange Center setup]', error); }
+})();
+</script>
+
 
 <script>
 /* UPO 13.1.0 accessible five-tab navigation. Existing game logic and IDs remain intact. */
