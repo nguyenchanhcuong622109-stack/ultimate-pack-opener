@@ -260,6 +260,17 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
 }
 @media(prefers-reduced-motion:reduce){.upo-tab-panel{animation:none}}
 
+
+.upo-online-evolution{margin-top:14px;border-color:#4e719b;background:linear-gradient(145deg,#142640,#101a2d)}
+.upo-online-evolution .collectionhead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.upo-online-evolution .collectionhead h3{margin:0}
+.upo-online-evolution-controls{display:grid;gap:6px;margin-top:10px}
+.upo-online-evolution-controls label{font-size:12px;color:#c5d6ef;font-weight:800}
+.upo-online-evolution-summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:12px}
+.upo-online-evolution-summary>div{padding:9px;border:1px solid #354d70;border-radius:10px;background:#0d1729;min-width:0}
+.upo-online-evolution-summary small{display:block;color:#9fb4d3;font-size:10px}
+.upo-online-evolution-summary b{display:block;margin-top:4px;color:#e5f1ff;font-size:14px;overflow-wrap:anywhere}
+@media(max-width:620px){.upo-online-evolution-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 
 <style>
@@ -745,6 +756,23 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
    <div class="evo-box"><h3>🎴 CHỌN THẺ</h3><select id="evolutionTarget" style="width:100%"><option value="">Chưa có thẻ đủ điều kiện</option></select><div class="evo-note" id="evolutionTargetInfo" style="margin-top:10px">Mở pack và nhận ít nhất một thẻ trùng để bắt đầu tiến hóa.</div></div>
    <div class="evo-box"><h3>✨ EVOLUTION PREVIEW</h3><div class="evo-preview"><div class="evo-art" id="evolutionArt">🧬</div><div class="evo-stat"><b id="evolutionName">Chưa chọn thẻ</b><small id="evolutionMeta" class="tiny">—</small><div class="evo-power" id="evolutionPower">POWER —</div><small id="evolutionPowerAfter" class="tiny">Sau tiến hóa: —</small></div></div><div class="evo-stars" id="evolutionStars"><span class="evo-star active">1★</span><span class="evo-star ">2★</span><span class="evo-star ">3★</span><span class="evo-star ">4★</span><span class="evo-star ">5★</span><span class="evo-star ">6★</span><span class="evo-star ">7★</span><span class="evo-star ">8★</span><span class="evo-star ">9★</span><span class="evo-star ">10★</span></div><div class="evo-note" id="evolutionEffect">Chọn một thẻ để xem tiến trình.</div></div>
    <div class="evo-box"><h3>🧰 REQUIRED MATERIALS</h3><div class="evo-cost"><span>Thẻ trùng cần dùng</span><b id="evolutionNeed">—</b></div><div class="evo-cost"><span>Thẻ trùng đang có</span><b id="evolutionHave">—</b></div><div class="evo-cost"><span>Chi phí xu</span><b id="evolutionCost">—</b></div><div class="evo-cost"><span>Xu hiện có</span><b id="evolutionBalance">—</b></div><div class="evo-actions"><button id="evolveButton" disabled>✦ EVOLVE CARD</button></div><div class="evo-note" id="evolutionStatus" aria-live="polite" style="margin-top:8px">Cần thẻ trùng chưa khóa và đủ xu.</div></div>
+  </div>
+  <div class="evo-box upo-online-evolution" id="upoOnlineEvolution">
+   <div class="collectionhead"><h3>🌐 ONLINE EVOLUTION · KHO THẺ MÁY CHỦ</h3><button type="button" class="secondary" id="upoOnlineInventoryRefresh">↻ TẢI KHO ONLINE</button></div>
+   <p class="evo-note">Khu vực riêng cho thẻ có biên nhận máy chủ. Tiến hóa Online không sử dụng hoặc thay đổi bộ sưu tập và Coins trong save trình duyệt.</p>
+   <div class="upo-online-evolution-controls">
+    <label for="upoOnlineEvolutionTarget">Chọn thẻ Online</label>
+    <select id="upoOnlineEvolutionTarget" style="width:100%"><option value="">Đăng nhập để tải kho thẻ</option></select>
+   </div>
+   <div class="upo-online-evolution-summary">
+    <div><small>POWER hiện tại</small><b id="upoOnlineEvolutionPower">—</b></div>
+    <div><small>POWER sau nâng cấp</small><b id="upoOnlineEvolutionNextPower">—</b></div>
+    <div><small>Sao</small><b id="upoOnlineEvolutionStars">—</b></div>
+    <div><small>Thẻ trùng</small><b id="upoOnlineEvolutionDupes">—</b></div>
+    <div><small>Coins cần</small><b id="upoOnlineEvolutionCost">—</b></div>
+   </div>
+   <div class="evo-actions"><button type="button" id="upoOnlineEvolveButton" disabled>🧬 TIẾN HÓA ONLINE</button></div>
+   <div class="evo-note" id="upoOnlineEvolutionStatus" role="status" aria-live="polite">Đăng nhập rồi tải kho thẻ Online để bắt đầu.</div>
   </div>
  </section>
 <section class="panel section" id="exchangePanel">
@@ -2675,7 +2703,124 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
     finally{button.disabled=false;}
   });
   byId('upoOnlineSearch')?.addEventListener('keydown',event=>{if(event.key==='Enter')byId('upoOnlineSearchButton')?.click();});
+
+  // Separate, server-owned Evolution UI. It never imports or mutates localStorage collection/wallet.
+  let onlineInventory=[];
+  let onlineInventoryToken='';
+  const onlineEvolutionStatus=byId('upoOnlineEvolutionStatus');
+  const onlineEvolutionNeed=[0,1,1,2,3,4,5,6,7,8];
+  const onlineEvolutionStageCost=[0,1,1.5,2.25,3,4,5.25,6.75,8.5,10.5];
+  const onlineEvolutionBaseCost={Common:500,Uncommon:800,Rare:1200,Epic:2000,Legendary:3500,Mythic:6000,Divine:10000,Secret:16000,Celestival:24000,Transcendent:35000,Limited:20000};
+  const onlineVariantOrder={Normal:0,Foil:1,Holographic:2,Aurora:3,Glitch:4,Animated:5};
+  const onlineCardData=row=>row?.card_data&&typeof row.card_data==='object'?row.card_data:{};
+  const onlineCardName=row=>String(onlineCardData(row).name||row.card_id||'Thẻ Online');
+  const onlineCardEmoji=row=>String(onlineCardData(row).emoji||'🎴');
+  const onlineCardLocked=row=>onlineCardData(row).fav===true||onlineCardData(row).favorite===true;
+  const onlineEvolutionDuplicates=target=>onlineInventory.filter(row=>
+    row.card_instance_id!==target.card_instance_id&&row.card_id===target.card_id&&row.rarity===target.rarity&&
+    row.rarity!=='Boss'&&!onlineCardLocked(row)
+  ).sort((a,b)=>(onlineVariantOrder[a.variant]??6)-(onlineVariantOrder[b.variant]??6)||String(a.acquired_at||'').localeCompare(String(b.acquired_at||'')));
+  const onlineEvolutionCost=target=>Math.floor((onlineEvolutionBaseCost[target.rarity]||999999)*(onlineEvolutionStageCost[Math.max(1,Math.min(10,Number(target.star_level)||1))]||1));
+  const onlineEvolutionPower=target=>{
+    const level=Math.min(10,(Number(target.star_level)||1)+1);
+    return target.rarity==='Limited'?600:Math.min(600,Math.round(Math.max(10,Math.min(600,Number(target.base_power)||Number(target.power)||50))*(1+.05*Math.max(0,level-1))));
+  };
+  function renderOnlineEvolution(){
+    const select=byId('upoOnlineEvolutionTarget'),button=byId('upoOnlineEvolveButton');
+    if(!select||!button)return;
+    const previous=select.value;
+    const eligible=onlineInventory.filter(row=>row.rarity!=='Boss'&&(Number(row.star_level)||1)<10&&!onlineCardLocked(row));
+    select.replaceChildren();
+    if(!eligible.length){
+      const option=document.createElement('option');option.value='';option.textContent='Chưa có thẻ Online đủ điều kiện';select.appendChild(option);
+      for(const id of ['upoOnlineEvolutionPower','upoOnlineEvolutionNextPower','upoOnlineEvolutionStars','upoOnlineEvolutionDupes','upoOnlineEvolutionCost'])byId(id).textContent='—';
+      button.disabled=true;return;
+    }
+    eligible.forEach(row=>{
+      const option=document.createElement('option');option.value=row.card_instance_id;
+      option.textContent=onlineCardEmoji(row)+' '+onlineCardName(row)+' · '+row.rarity+' · '+(Number(row.star_level)||1)+'★ · POWER '+(Number(row.power)||0);
+      select.appendChild(option);
+    });
+    if(eligible.some(row=>row.card_instance_id===previous))select.value=previous;
+    const target=eligible.find(row=>row.card_instance_id===select.value)||eligible[0];
+    const duplicates=onlineEvolutionDuplicates(target),need=onlineEvolutionNeed[Math.max(1,Math.min(10,Number(target.star_level)||1))]||0;
+    const cost=onlineEvolutionCost(target),power=Number(target.power)||0;
+    byId('upoOnlineEvolutionPower').textContent=power.toLocaleString('en-US');
+    byId('upoOnlineEvolutionNextPower').textContent=onlineEvolutionPower(target).toLocaleString('en-US');
+    byId('upoOnlineEvolutionStars').textContent=(Number(target.star_level)||1)+'★ → '+((Number(target.star_level)||1)+1)+'★';
+    byId('upoOnlineEvolutionDupes').textContent=duplicates.length+' / '+need;
+    byId('upoOnlineEvolutionCost').textContent=cost.toLocaleString('en-US')+' Coins';
+    button.disabled=duplicates.length<need;
+    if(onlineEvolutionStatus&&!onlineEvolutionStatus.dataset.busy){
+      onlineEvolutionStatus.textContent=duplicates.length<need
+        ?'Cần thêm '+(need-duplicates.length)+' thẻ trùng cùng Card ID và độ hiếm.'
+        :'Đủ nguyên liệu. Máy chủ sẽ kiểm tra lại thẻ, số dư và chi phí trước khi tiến hóa.';
+    }
+  }
+  async function loadOnlineInventory(){
+    const button=byId('upoOnlineInventoryRefresh'),select=byId('upoOnlineEvolutionTarget');
+    if(!sessionReady()){if(onlineEvolutionStatus)onlineEvolutionStatus.textContent='🔐 Hãy đăng nhập tài khoản UPO trước.';return;}
+    const session=readPlayerSession(),token=session?.access_token,userId=session?.user?.id||'';
+    if(button)button.disabled=true;
+    if(onlineEvolutionStatus)onlineEvolutionStatus.textContent='Đang tải kho thẻ có biên nhận máy chủ...';
+    try{
+      const data=await playerApiRequest('/api/online/inventory');
+      const current=readPlayerSession();
+      if(!current?.access_token||current.access_token!==token||(userId&&current.user?.id!==userId))return;
+      onlineInventory=Array.isArray(data.items)?data.items:[];
+      onlineInventoryToken=token;
+      if(onlineEvolutionStatus)onlineEvolutionStatus.textContent='Đã tải '+onlineInventory.length+' thẻ từ kho Online máy chủ.';
+      renderOnlineEvolution();
+    }catch(error){
+      const current=readPlayerSession();
+      if(current?.access_token===token&&onlineEvolutionStatus)onlineEvolutionStatus.textContent='Chưa tải được kho Online: '+error.message;
+      if(select){select.replaceChildren();const option=document.createElement('option');option.value='';option.textContent='Không tải được kho Online';select.appendChild(option);}
+      button.disabled=true;
+    }finally{if(button)button.disabled=false;}
+  }
+  byId('upoOnlineInventoryRefresh')?.addEventListener('click',loadOnlineInventory);
+  byId('upoOnlineEvolutionTarget')?.addEventListener('change',renderOnlineEvolution);
+  byId('upoOnlineEvolveButton')?.addEventListener('click',async()=>{
+    const button=byId('upoOnlineEvolveButton'),cardInstanceId=byId('upoOnlineEvolutionTarget')?.value;
+    if(!sessionReady()||!cardInstanceId){if(onlineEvolutionStatus)onlineEvolutionStatus.textContent='Hãy đăng nhập và chọn thẻ Online.';return;}
+    const session=readPlayerSession(),token=session?.access_token,userId=session?.user?.id||'';
+    const target=onlineInventory.find(row=>row.card_instance_id===cardInstanceId);
+    if(!target)return;
+    const need=onlineEvolutionNeed[Math.max(1,Math.min(10,Number(target.star_level)||1))]||0;
+    if(onlineEvolutionDuplicates(target).length<need){if(onlineEvolutionStatus)onlineEvolutionStatus.textContent='Kho Online hiện chưa đủ thẻ trùng.';return;}
+    if(!window.crypto?.randomUUID){if(onlineEvolutionStatus)onlineEvolutionStatus.textContent='Trình duyệt chưa hỗ trợ mã giao dịch an toàn. Hãy cập nhật trình duyệt.';return;}
+    const cost=onlineEvolutionCost(target),nextStar=(Number(target.star_level)||1)+1;
+    if(!window.confirm('Tiến hóa ONLINE '+onlineCardName(target)+' lên '+nextStar+'★?\n\nMáy chủ sẽ trừ '+cost.toLocaleString('en-US')+' Coins và tiêu hao '+need+' thẻ trùng trong kho Online.\nSave game và ví local không bị thay đổi.'))return;
+    button.disabled=true;
+    if(onlineEvolutionStatus){onlineEvolutionStatus.dataset.busy='1';onlineEvolutionStatus.textContent='Máy chủ đang xử lý giao dịch Evolution...';}
+    try{
+      const result=await playerApiRequest('/api/online/evolve',{method:'POST',body:{
+        card_instance_id:cardInstanceId,idempotency_key:window.crypto.randomUUID()
+      }});
+      const current=readPlayerSession();
+      if(!current?.access_token||current.access_token!==token||(userId&&current.user?.id!==userId))return;
+      if(onlineEvolutionStatus)onlineEvolutionStatus.textContent='✅ Tiến hóa Online thành công: '+result.star_level+'★ · POWER '+result.power+' · −'+Number(result.coins_spent||0).toLocaleString('en-US')+' Coins. Còn '+Number(result.wallet?.coins||0).toLocaleString('en-US')+' Coins trong ví server.';
+      await loadOnlineInventory();
+    }catch(error){
+      const current=readPlayerSession();
+      if(current?.access_token===token&&onlineEvolutionStatus)onlineEvolutionStatus.textContent='❌ '+error.message;
+    }finally{
+      if(onlineEvolutionStatus)delete onlineEvolutionStatus.dataset.busy;
+      button.disabled=false;
+      renderOnlineEvolution();
+    }
+  });
+  window.addEventListener('upo:session-changed',()=>{
+    onlineInventory=[];onlineInventoryToken='';
+    const session=readPlayerSession();
+    if(!session?.access_token){
+      if(onlineEvolutionStatus)onlineEvolutionStatus.textContent='Đăng nhập để tải kho thẻ Online.';
+      renderOnlineEvolution();
+    }else loadOnlineInventory();
+  });
+
   handleOnlineSessionChanged();
+  if(sessionReady())loadOnlineInventory();
 })();
 </script>
 
