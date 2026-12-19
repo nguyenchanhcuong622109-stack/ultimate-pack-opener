@@ -97,7 +97,7 @@ function createPackEngine(options = {}) {
     }
   }
 
-  function drawOne(packKey, premium, pity, economyWeights) {
+  function drawOne(packKey, premium, pity, economyWeights, customCards = []) {
     const weights = economyWeights || (premium ? PREMIUM_WEIGHTS : STANDARD_WEIGHTS);
     let eligible = weights;
     if (pity.mythic >= 99) {
@@ -117,12 +117,59 @@ function createPackEngine(options = {}) {
     if (!pool.length) pool = cardsByPack.get(packKey).filter((card) => card.rarity === 'Common');
     if (!pool.length) throw new Error('No eligible cards for pack ' + packKey + ' and rarity ' + rarity + '.');
 
-    const source = pool[randomInt(0, pool.length)];
+    const candidates = (Array.isArray(customCards) ? customCards : []).filter((card) =>
+      card && card.pack_key === packKey && card.rarity === rarity &&
+      card.is_active !== false && Number.isFinite(Number(card.drop_weight)) &&
+      Number(card.drop_weight) > 0 && Number.isInteger(Number(card.power)) &&
+      Number(card.power) >= 10 && Number(card.power) <= 600 &&
+      /^[A-Z]{3}-[0-9]{3}$/.test(String(card.card_id || '')) &&
+      String(card.name || '').trim() && String(card.emoji || '').trim()
+    );
+    const customWeights = candidates.map((card) => Math.max(0, Math.round(Number(card.drop_weight) * 10000)));
+    const customTotal = Math.min(1000000, customWeights.reduce((sum, weight) => sum + weight, 0));
+    let customSource = null;
+    if (customTotal > 0 && randomInt(0, 1000000) < customTotal) {
+      let cursor = randomInt(0, customTotal);
+      for (let index = 0; index < candidates.length; index += 1) {
+        cursor -= customWeights[index];
+        if (cursor < 0) { customSource = candidates[index]; break; }
+      }
+      if (!customSource) customSource = candidates[candidates.length - 1];
+    }
+
     const variant = weightedPick(VARIANT_WEIGHTS, randomInt);
-    const powerRange = powerRanges[rarity];
-    const basePower = randomInt(Number(powerRange[0]), Number(powerRange[1]) + 1);
     const id = randomUUID();
     const pack = packConfig.get(packKey);
+    if (customSource) {
+      const basePower = Number(customSource.power);
+      const cleanName = String(customSource.name);
+      return {
+        id,
+        cardId: String(customSource.card_id),
+        name: cleanName,
+        emoji: String(customSource.emoji),
+        rarity,
+        pack: pack.name,
+        packKey,
+        fav: false,
+        favorite: false,
+        power: basePower,
+        basePower,
+        starLevel: 1,
+        evolutionLevel: 1,
+        variant,
+        description: String(customSource.description || (cleanName + ' là thẻ tùy chỉnh của UPO.')),
+        visualMotif: '',
+        animationId: 'UAS-CUSTOM-' + String(customSource.card_id),
+        animationScene: cleanName + ' xuất hiện trong một cảnh riêng của UPO.',
+        animationDurationMs: 5000,
+        isCustomCard: true,
+        customCardVersion: Math.max(1, Number(customSource.version) || 1)
+      };
+    }
+    const source = pool[randomInt(0, pool.length)];
+    const powerRange = powerRanges[rarity];
+    const basePower = randomInt(Number(powerRange[0]), Number(powerRange[1]) + 1);
     const cleanName = String(source.name);
     const animationId = source.animation_id || ('UAS-' + packKey.toUpperCase() + '-' + cleanName.toUpperCase().replace(/[^A-Z0-9]+/g, '-'));
     return {
@@ -175,7 +222,7 @@ function createPackEngine(options = {}) {
     }
     const items = [];
     for (let index = 0; index < packCount * 10; index += 1) {
-      const card = drawOne(packKey, premium, pity, configuredWeights);
+      const card = drawOne(packKey, premium, pity, configuredWeights, request.customCards);
       const rarityIndex = RARITY_ORDER.indexOf(card.rarity);
       pity.legendary = rarityIndex >= RARITY_ORDER.indexOf('Legendary') ? 0 : pity.legendary + 1;
       pity.mythic = rarityIndex >= RARITY_ORDER.indexOf('Mythic') ? 0 : pity.mythic + 1;
