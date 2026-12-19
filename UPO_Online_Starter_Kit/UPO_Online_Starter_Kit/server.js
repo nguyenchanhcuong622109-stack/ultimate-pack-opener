@@ -561,7 +561,7 @@ async function adminAudit(adminId, action, targetType, targetId, details = {}) {
   }
 }
 
-function adminRewards(input, selectedCardId = '') {
+function adminRewards(input, selectedCardId = '', allowEmpty = false) {
   const source = input && typeof input === 'object' ? input : {};
   const coins = Number(source.coins ?? 0);
   const diamonds = Number(source.diamonds ?? 0);
@@ -585,7 +585,7 @@ function adminRewards(input, selectedCardId = '') {
     const basePower = crypto.randomInt(range[0], range[1] + 1);
     rewards.card = { ...card, base_power: basePower };
   }
-  if (coins + diamonds + tickets === 0 && !rewards.card) {
+  if (!allowEmpty && coins + diamonds + tickets === 0 && !rewards.card) {
     throw Object.assign(new Error('Hãy nhập Xu, Kim cương, Vé Premium hoặc chọn một thẻ để tặng.'), { status: 400 });
   }
   return rewards;
@@ -779,6 +779,11 @@ const server = http.createServer(async (req, res) => {
       configured: true,
       auth: authStatus
     });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/supabase/public-config') {
+    if (!isSupabaseConfigured()) return json(res, 503, { error: 'Supabase chưa được cấu hình đầy đủ.' });
+    return json(res, 200, { ok: true, supabase_url: SUPABASE_URL, publishable_key: SUPABASE_PUBLISHABLE_KEY });
   }
 
   if (req.method === 'POST' && url.pathname === '/api/auth/recover') {
@@ -1032,27 +1037,25 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && url.pathname === '/api/player/gifts') {
     try {
-      const user = await authenticatedSupabaseUser(req);
+      // Public feed: visitors can view publisher gifts without creating an account.
+      const token = bearerToken(req);
+      const user = token ? await authenticatedSupabaseUser(req) : null;
       const now = Date.now();
       const [rows, claims] = await Promise.all([
         supabaseRestRequest('server_gifts', {
           select: 'id,title,message,rewards,starts_at,ends_at,is_published,created_at',
-          is_published: 'eq.true',
-          order: 'created_at.desc',
-          limit: '100'
+          is_published: 'eq.true', order: 'created_at.desc', limit: '100'
         }),
-        supabaseRestRequest('gift_claims', {
-          select: 'gift_id',
-          player_id: 'eq.' + user.id,
-          limit: '1000'
-        })
+        user ? supabaseRestRequest('gift_claims', {
+          select: 'gift_id', player_id: 'eq.' + user.id, limit: '1000'
+        }) : Promise.resolve([])
       ]);
       const claimedIds = new Set((claims || []).map(row => row.gift_id));
       const items = (rows || []).filter(row =>
         (!row.starts_at || new Date(row.starts_at).getTime() <= now) &&
         (!row.ends_at || new Date(row.ends_at).getTime() > now)
-      ).map(row => ({ ...row, claimed: claimedIds.has(row.id) }));
-      return json(res, 200, { ok: true, items, server_time: new Date(now).toISOString() });
+      ).map(row => ({ ...row, claimed: claimedIds.has(row.id), can_claim: true }));
+      return json(res, 200, { ok: true, guest_view: !user, items, server_time: new Date(now).toISOString() });
     } catch (error) {
       return json(res, error.status || 500, { error: error.message || 'Không thể tải Gift Center từ server.' });
     }
@@ -1333,7 +1336,7 @@ const server = http.createServer(async (req, res) => {
       if (!title || !startsAt || !endsAt || new Date(endsAt) <= new Date(startsAt)) {
         return json(res, 400, { error: 'Sự kiện cần có tên, giờ bắt đầu và giờ kết thúc hợp lệ.' });
       }
-      const rewards = adminRewards(body.rewards, body.card_id || '');
+      const rewards = adminRewards(body.rewards, body.card_id || '', true);
       const eventType = cleanText(body.event_type, 40, 'general').toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'general';
       const themeKey = cleanText(body.theme_key, 40, 'general').toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'general';
       const rows = await supabaseRestRequest('upo_server_events', {}, {
@@ -1361,7 +1364,7 @@ const server = http.createServer(async (req, res) => {
       if (!title || !startsAt || !endsAt || new Date(endsAt) <= new Date(startsAt)) {
         return json(res, 400, { error: 'Sự kiện cần có tên, giờ bắt đầu và giờ kết thúc hợp lệ.' });
       }
-      const rewards = adminRewards(body.rewards, body.card_id || '');
+      const rewards = adminRewards(body.rewards, body.card_id || '', true);
       const eventType = cleanText(body.event_type, 40, 'general').toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'general';
       const themeKey = cleanText(body.theme_key, 40, 'general').toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'general';
       const rows = await supabaseRestRequest('upo_server_events', {
@@ -1431,21 +1434,29 @@ const server = http.createServer(async (req, res) => {
   // UPO Server Events V1. Player identity is verified before server-only claims.
   if (req.method === 'GET' && url.pathname === '/api/player/events') {
     try {
-      const user = await authenticatedSupabaseUser(req);
+      // Public event feed. Claims are queried only for an authenticated or guest session.
+      const token = bearerToken(req);
+      const user = token ? await authenticatedSupabaseUser(req) : null;
       const [rows, claims] = await Promise.all([
         supabaseRestRequest('upo_server_events', {
           select: 'id,title,body,event_type,theme_key,banner_emoji,rewards,starts_at,ends_at,is_published,created_at',
           environment: 'eq.' + UPO_ENVIRONMENT, is_published: 'eq.true',
           order: 'starts_at.desc', limit: '100'
         }),
-        supabaseRestRequest('upo_server_event_claims', {
+        user ? supabaseRestRequest('upo_server_event_claims', {
           select: 'event_id', player_id: 'eq.' + user.id, limit: '1000'
-        })
+        }) : Promise.resolve([])
       ]);
       const claimed = new Set((claims || []).map(row => row.event_id));
+      const items = (rows || []).map(row => {
+        const rewards = row.rewards && typeof row.rewards === 'object' ? row.rewards : {};
+        const canClaim = Number(rewards.coins || 0) > 0 || Number(rewards.diamonds || 0) > 0 ||
+          Number(rewards.premium_tickets || 0) > 0 || !!rewards.card;
+        return { ...row, claimed: claimed.has(row.id), can_claim: canClaim };
+      });
       return json(res, 200, {
-        ok: true, environment: UPO_ENVIRONMENT, server_time: new Date().toISOString(),
-        items: (rows || []).map(row => ({ ...row, claimed: claimed.has(row.id) }))
+        ok: true, environment: UPO_ENVIRONMENT, guest_view: !user,
+        server_time: new Date().toISOString(), items
       });
     } catch (error) {
       return json(res, error.status || 500, { error: error.message || 'Không thể tải sự kiện UPO.' });
