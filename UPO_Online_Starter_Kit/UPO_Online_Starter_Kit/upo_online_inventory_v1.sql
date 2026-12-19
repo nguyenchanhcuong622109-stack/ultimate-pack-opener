@@ -51,11 +51,23 @@ declare
   calculated_power bigint;
   calculated_count bigint;
 begin
-  if tg_op = 'DELETE' then
+  -- Recalculate the old owner as well if a trusted server operation ever
+  -- transfers a row by changing user_id.
+  if tg_op = 'UPDATE' and old.user_id is distinct from new.user_id then
     affected_user := old.user_id;
-  else
-    affected_user := new.user_id;
+    select coalesce(sum(c.power), 0), count(*)
+      into calculated_power, calculated_count
+      from public.upo_online_cards c
+     where c.user_id = affected_user;
+    update public.upo_online_profiles
+       set total_power = least(calculated_power, 100000000)::integer,
+           card_count = least(calculated_count, 100000)::integer,
+           updated_at = now()
+     where user_id = affected_user;
   end if;
+
+  if tg_op = 'DELETE' then affected_user := old.user_id;
+  else affected_user := new.user_id; end if;
 
   select coalesce(sum(c.power), 0), count(*)
     into calculated_power, calculated_count
