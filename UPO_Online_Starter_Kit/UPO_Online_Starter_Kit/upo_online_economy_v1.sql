@@ -57,7 +57,7 @@ create or replace function public.upo_online_open_pack(
 returns jsonb
 language plpgsql
 security definer
-set search_path = pg_catalog, public
+set search_path = pg_catalog
 as $$
 declare
   v_existing public.upo_online_transactions%rowtype;
@@ -78,8 +78,10 @@ begin
     raise exception 'Missing player or idempotency key' using errcode = '22023';
   end if;
 
-  if p_pack_key not in ('pokemon','football','meme','basketball','anime_heroes','supercar')
+  if p_pack_key is null
+     or p_pack_key not in ('pokemon','football','meme','basketball','anime_heroes','supercar')
      or p_premium is null
+     or p_quantity is null
      or p_quantity not in (1,5,10)
   then
     raise exception 'Invalid pack request' using errcode = '22023';
@@ -99,12 +101,13 @@ begin
     raise exception 'Pack price mismatch' using errcode = '22023';
   end if;
 
-  if jsonb_typeof(p_cards) <> 'array'
+  if p_cards is null
+     or jsonb_typeof(p_cards) <> 'array'
      or jsonb_array_length(p_cards) <> p_quantity * 10
-     or p_expected_pity_legend not between 0 and 19
-     or p_expected_pity_mythic not between 0 and 99
-     or p_next_pity_legend not between 0 and 19
-     or p_next_pity_mythic not between 0 and 99
+     or p_expected_pity_legend is null or p_expected_pity_legend not between 0 and 19
+     or p_expected_pity_mythic is null or p_expected_pity_mythic not between 0 and 99
+     or p_next_pity_legend is null or p_next_pity_legend not between 0 and 19
+     or p_next_pity_mythic is null or p_next_pity_mythic not between 0 and 99
   then
     raise exception 'Invalid pack contents or pity state' using errcode = '22023';
   end if;
@@ -184,8 +187,8 @@ begin
        or coalesce(v_card->>'packKey','') <> p_pack_key
        or coalesce(v_card->>'name','') = ''
        or coalesce(v_card->>'emoji','') = ''
-       or v_rarity not in ('Common','Uncommon','Rare','Epic','Legendary','Mythic','Divine','Secret','Celestival','Transcendent','Limited')
-       or v_variant not in ('Normal','Foil','Holographic','Animated','Aurora','Glitch')
+       or coalesce(v_rarity,'') not in ('Common','Uncommon','Rare','Epic','Legendary','Mythic','Divine','Secret','Celestival','Transcendent','Limited')
+       or coalesce(v_variant,'') not in ('Normal','Foil','Holographic','Animated','Aurora','Glitch')
        or coalesce(v_card->>'basePower','') !~ '^[0-9]{1,3}$'
        or coalesce(v_card->>'power','') !~ '^[0-9]{1,3}$'
        or coalesce(v_card->>'starLevel','') <> '1'
