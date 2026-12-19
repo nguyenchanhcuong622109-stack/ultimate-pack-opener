@@ -1290,18 +1290,17 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && url.pathname === '/api/custom-cards') {
     try {
       const rows = await supabaseRestRequest('upo_custom_cards', {
-        select: 'id,card_id,name,emoji,rarity,power,pack_key,description,catalog_published,pack_rules,is_active,version,update_existing_version',
-        order: 'created_at.asc', limit: '2000'
+        select: 'id,environment,card_id,name,emoji,rarity,power,pack_key,description,include_in_catalog,include_in_pack,pack_keys,pack_rules,drop_weight,is_published,revision,update_existing_version,created_at,updated_at',
+        environment: 'eq.' + UPO_ENVIRONMENT,
+        order: 'created_at.asc', limit: '1000'
       });
-      const all = rows || [];
-      const publicItems = all.filter(card => card.is_active === true && card.catalog_published === true);
-      const packCards = all.filter(card => card.is_active === true && Array.isArray(card.pack_rules) && card.pack_rules.length > 0);
-      const ownedUpdates = all.filter(card => Number(card.update_existing_version) > 1);
+      const all = (rows || []).map(presentCustomCard);
+      const publicItems = all.filter(card => card.is_active && card.catalog_published);
+      const packCards = all.filter(card => card.is_active && card.pack_rules.length > 0);
+      const ownedUpdates = all.filter(card => card.update_existing_version > 1);
       return json(res, 200, {
-        ok: true,
-        items: publicItems,
-        pack_cards: packCards,
-        owned_updates: ownedUpdates,
+        ok: true, items: publicItems, pack_cards: packCards,
+        owned_updates: ownedUpdates, environment: UPO_ENVIRONMENT,
         server_time: new Date().toISOString()
       });
     } catch (error) {
@@ -1347,13 +1346,14 @@ const server = http.createServer(async (req, res) => {
     return adminJson(req, res, async () => {
       try {
         const rows = await supabaseRestRequest('upo_custom_cards', {
-          select: 'id,card_id,name,emoji,rarity,power,pack_key,description,catalog_published,pack_rules,is_active,version,update_existing_version,created_at,updated_at',
+          select: 'id,environment,card_id,name,emoji,rarity,power,pack_key,description,include_in_catalog,include_in_pack,pack_keys,pack_rules,drop_weight,is_published,revision,update_existing_version,created_at,updated_at',
+          environment: 'eq.' + UPO_ENVIRONMENT,
           order: 'created_at.desc', limit: '1000'
         });
-        return json(res, 200, { ok: true, items: rows || [] });
+        return json(res, 200, { ok: true, environment: UPO_ENVIRONMENT, items: (rows || []).map(presentCustomCard) });
       } catch (error) {
         if (/upo_custom_cards|schema cache|relation .* does not exist/i.test(String(error.message || ''))) {
-          return json(res, 503, { error: 'Chưa cài Card Creator V1 trong Supabase. Hãy chạy file upo_card_creator_v1.sql.' });
+          return json(res, 503, { error: 'Chưa cài phần mở rộng Card Creator V1 trong Supabase. Hãy chạy file upo_card_creator_v1.sql.' });
         }
         throw error;
       }
@@ -1366,23 +1366,26 @@ const server = http.createServer(async (req, res) => {
       const card = normalizeCustomCardInput(body);
       await validateCustomCardProbabilities(card.rarity, card.pack_rules);
       const cardId = await nextCustomCardId();
-      try {
-        const rows = await supabaseRestRequest('upo_custom_cards', {}, {
-          method: 'POST', prefer: 'return=representation',
-          body: { ...card, card_id: cardId, created_by: user.id, updated_by: user.id }
-        });
-        const item = Array.isArray(rows) ? rows[0] : rows;
-        await adminAudit(user.id, 'custom_card.create', 'custom_card', item && item.id, {
-          card_id: cardId, name: card.name, rarity: card.rarity, power: card.power,
-          catalog_published: card.catalog_published, pack_rules: card.pack_rules
-        });
-        return json(res, 201, { ok: true, item });
-      } catch (error) {
-        if (/upo_custom_cards|schema cache|relation .* does not exist/i.test(String(error.message || ''))) {
-          return json(res, 503, { error: 'Chưa cài Card Creator V1 trong Supabase. Hãy chạy file upo_card_creator_v1.sql.' });
-        }
-        throw error;
-      }
+      const insert = customCardDbPayload(card, {
+        environment: UPO_ENVIRONMENT,
+        card_id: cardId,
+        revision: 1,
+        update_existing_version: 1,
+        is_published: true,
+        created_by: user.id,
+        updated_by: user.id
+      });
+      const rows = await supabaseRestRequest('upo_custom_cards', {}, {
+        method: 'POST', prefer: 'return=representation', body: insert
+      });
+      const rawItem = Array.isArray(rows) ? rows[0] : rows;
+      const item = presentCustomCard(rawItem);
+      await adminAudit(user.id, 'custom_card.create', 'custom_card', rawItem && rawItem.id, {
+        card_id: cardId, name: card.name, rarity: card.rarity, power: card.power,
+        catalog_published: card.catalog_published, pack_rules: card.pack_rules,
+        environment: UPO_ENVIRONMENT
+      });
+      return json(res, 201, { ok: true, item });
     });
   }
 
@@ -1391,23 +1394,25 @@ const server = http.createServer(async (req, res) => {
     return adminJson(req, res, async (user) => {
       const body = await readBody(req);
       const existing = await getCustomCardById(customCardItemMatch[1]);
-      if (!existing) return json(res, 404, { error: 'Không tìm thấy thẻ tùy chỉnh.' });
+      if (!existing) return json(res, 404, { error: 'Không tìm thấy thẻ tùy chỉnh trong môi trường này.' });
       const card = normalizeCustomCardInput(body);
-      if (existing.is_active) await validateCustomCardProbabilities(card.rarity, card.pack_rules, existing.id);
-      const nextVersion = Math.max(1, Number(existing.version) || 1) + 1;
+      if (existing.is_published === true) await validateCustomCardProbabilities(card.rarity, card.pack_rules, existing.id);
+      const nextVersion = Math.max(1, Number(existing.revision) || 1) + 1;
       const applyToOwned = body.apply_to_owned === true;
-      const update = {
-        ...card,
-        version: nextVersion,
+      const update = customCardDbPayload(card, {
+        revision: nextVersion,
         update_existing_version: applyToOwned ? nextVersion : Math.max(1, Number(existing.update_existing_version) || 1),
         updated_by: user.id,
         updated_at: new Date().toISOString()
-      };
-      const rows = await supabaseRestRequest('upo_custom_cards', { id: 'eq.' + existing.id }, {
+      });
+      const rows = await supabaseRestRequest('upo_custom_cards', {
+        id: 'eq.' + existing.id, environment: 'eq.' + UPO_ENVIRONMENT
+      }, {
         method: 'PATCH', prefer: 'return=representation', body: update
       });
-      const item = Array.isArray(rows) ? rows[0] : rows;
-      if (!item) return json(res, 404, { error: 'Thẻ tùy chỉnh không còn tồn tại.' });
+      const rawItem = Array.isArray(rows) ? rows[0] : rows;
+      if (!rawItem) return json(res, 404, { error: 'Thẻ tùy chỉnh không còn tồn tại.' });
+      const item = presentCustomCard(rawItem);
       let ownershipUpdate = { online_inventory_updated: 0, reward_receipts_updated: 0 };
       if (applyToOwned) {
         const result = await supabaseRestRequest('rpc/upo_admin_update_custom_card_owned_v1', {}, {
@@ -1426,7 +1431,7 @@ const server = http.createServer(async (req, res) => {
       }
       await adminAudit(user.id, 'custom_card.update', 'custom_card', item.id, {
         card_id: item.card_id, version: item.version, apply_to_owned: applyToOwned,
-        ownership_update: ownershipUpdate
+        ownership_update: ownershipUpdate, environment: UPO_ENVIRONMENT
       });
       return json(res, 200, { ok: true, item, apply_to_owned: applyToOwned, ownership_update: ownershipUpdate });
     });
@@ -1437,14 +1442,17 @@ const server = http.createServer(async (req, res) => {
     return adminJson(req, res, async (user) => {
       const body = await readBody(req);
       const active = body.active === true;
-      const rows = await supabaseRestRequest('upo_custom_cards', { id: 'eq.' + customCardStatusMatch[1] }, {
+      const rows = await supabaseRestRequest('upo_custom_cards', {
+        id: 'eq.' + customCardStatusMatch[1], environment: 'eq.' + UPO_ENVIRONMENT
+      }, {
         method: 'PATCH', prefer: 'return=representation',
-        body: { is_active: active, updated_by: user.id, updated_at: new Date().toISOString() }
+        body: { is_published: active, updated_by: user.id, updated_at: new Date().toISOString() }
       });
-      const item = Array.isArray(rows) ? rows[0] : rows;
-      if (!item) return json(res, 404, { error: 'Không tìm thấy thẻ tùy chỉnh.' });
+      const rawItem = Array.isArray(rows) ? rows[0] : rows;
+      if (!rawItem) return json(res, 404, { error: 'Không tìm thấy thẻ tùy chỉnh trong môi trường này.' });
+      const item = presentCustomCard(rawItem);
       await adminAudit(user.id, active ? 'custom_card.activate' : 'custom_card.pause', 'custom_card', item.id, {
-        card_id: item.card_id, name: item.name
+        card_id: item.card_id, name: item.name, environment: UPO_ENVIRONMENT
       });
       return json(res, 200, { ok: true, item });
     });
@@ -1482,12 +1490,15 @@ const server = http.createServer(async (req, res) => {
       if (!player) return json(res, 404, { error: 'Không tìm thấy người chơi trong danh bạ UPO.' });
       const result = await supabaseRestRequest('rpc/upo_admin_grant_custom_card_v1', {}, {
         method: 'POST',
-        body: { p_user_id: userId, p_custom_card_id: customCardGrantMatch[1], p_quantity: quantity }
+        body: {
+          p_user_id: userId, p_custom_card_id: customCardGrantMatch[1],
+          p_environment: UPO_ENVIRONMENT, p_quantity: quantity
+        }
       });
       if (!result || result.ok !== true) return json(res, 400, { error: 'Máy chủ không thể trao thẻ tùy chỉnh.' });
       await adminAudit(user.id, 'custom_card.grant', 'player', userId, {
         card_record_id: customCardGrantMatch[1], card_id: result.card_id,
-        player_name: player.display_name, quantity
+        player_name: player.display_name, quantity, environment: UPO_ENVIRONMENT
       });
       return json(res, 200, {
         ok: true, granted: Number(result.granted) || quantity,
