@@ -1193,7 +1193,7 @@ const server = http.createServer(async (req, res) => {
           limit: String(Math.max(1, Math.min(50, Number(url.searchParams.get('limit')) || 30)))
         };
         const search = cleanText(url.searchParams.get('q'), 22);
-        if (!leaderboard && search) query.display_name = 'ilike.*' + search.replace(/[^\\p{L}\\p{N} _-]/gu, '') + '*';
+        if (!leaderboard && search) query.display_name = 'ilike.*' + search.replace(/[^\p{L}\p{N} _-]/gu, '') + '*';
         const rows = await supabaseRestRequest('upo_online_profiles', query);
         return json(res, 200, { ok: true, items: rows || [], mode: leaderboard ? 'reported_power' : 'directory' });
       }
