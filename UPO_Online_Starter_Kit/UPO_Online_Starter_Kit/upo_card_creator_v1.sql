@@ -8,6 +8,7 @@ create table if not exists public.upo_custom_cards (
   emoji text not null check (char_length(emoji) between 1 and 12),
   rarity text not null check (rarity in ('Common','Uncommon','Rare','Epic','Legendary','Mythic','Divine','Secret','Celestival','Transcendent','Limited')),
   power integer not null check (power between 0 and 600),
+  drop_weight numeric not null default 1 check (drop_weight >= 0.01 and drop_weight <= 1000),
   description text not null default '' check (char_length(description) <= 500),
   pack_keys text[] not null default '{}',
   include_in_catalog boolean not null default true,
@@ -21,6 +22,7 @@ create table if not exists public.upo_custom_cards (
   check (not include_in_pack or cardinality(pack_keys) > 0),
   check (pack_keys <@ array['pokemon','football','meme','basketball','anime_heroes','supercar']::text[])
 );
+alter table public.upo_custom_cards add column if not exists drop_weight numeric not null default 1 check (drop_weight >= 0.01 and drop_weight <= 1000);
 create index if not exists upo_custom_cards_active_idx
   on public.upo_custom_cards(environment, is_published, include_in_pack);
 alter table public.upo_custom_cards enable row level security;
