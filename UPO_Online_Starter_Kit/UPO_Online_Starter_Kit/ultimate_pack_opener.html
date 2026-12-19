@@ -2549,8 +2549,13 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
   const status=byId('upoOnlineProfileStatus');
   const sessionReady=()=>typeof readPlayerSession==='function'&&!!readPlayerSession()?.access_token;
   let activeSessionToken='';
+  function clearSelectedProfile(){
+    const detail=byId('upoOnlinePlayerDetail');
+    if(detail){detail.hidden=true;detail.replaceChildren();}
+  }
   function clearOnlineViews(message){
     activeSessionToken='';
+    clearSelectedProfile();
     for(const id of ['upoOnlineLeaderboard','upoOnlinePlayers']){
       const host=byId(id);if(host)host.textContent='Đăng nhập để tải dữ liệu.';
     }
@@ -2558,6 +2563,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
     if(status)status.textContent=message||'Đăng nhập tài khoản UPO để kết nối hồ sơ.';
   }
   async function handleOnlineSessionChanged(){
+    clearSelectedProfile();
     const session=typeof readPlayerSession==='function'?readPlayerSession():null;
     const token=session?.access_token||'';
     if(!token){clearOnlineViews('Đăng nhập tài khoản UPO để kết nối hồ sơ.');return;}
