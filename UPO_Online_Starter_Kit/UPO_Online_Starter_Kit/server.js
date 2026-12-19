@@ -1151,6 +1151,28 @@ const server = http.createServer(async (req, res) => {
     try {
       const user = await authenticatedSupabaseUser(req);
 
+      // Read-only view of the existing server wallet. This is diagnostic/sync groundwork;
+      // it deliberately does not overwrite the browser save or transfer local balances.
+      if (req.method === 'GET' && url.pathname === '/api/online/wallet') {
+        const wallets = await supabaseRestRequest('wallets', {
+          select: 'coins,diamonds,premium_tickets,updated_at',
+          player_id: 'eq.' + user.id,
+          limit: '1'
+        });
+        const wallet = (wallets || [])[0] || null;
+        return json(res, 200, {
+          ok: true,
+          wallet: wallet ? {
+            coins: Math.max(0, Number(wallet.coins) || 0),
+            diamonds: Math.max(0, Number(wallet.diamonds) || 0),
+            premium_tickets: Math.max(0, Number(wallet.premium_tickets) || 0),
+            updated_at: wallet.updated_at || null
+          } : null,
+          mode: 'read_only',
+          note: 'Ví server hiện có; chưa tự động ghi đè ví trong save trình duyệt.'
+        });
+      }
+
       // Server-owned reward cards are imported from immutable reward receipts only.
       // Client-provided collection snapshots are never accepted as inventory evidence.
       if (req.method === 'POST' && url.pathname === '/api/online/inventory/sync-rewards') {
