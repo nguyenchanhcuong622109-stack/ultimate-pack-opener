@@ -1213,7 +1213,8 @@ const server = http.createServer(async (req, res) => {
             obtained_via: obtainedVia,
             source_reference: obtainedVia + ':' + String(receipt.source_id),
             acquired_at: receipt.claimed_at || new Date().toISOString(),
-            updated_at: new Date().toISOString()
+            updated_at: new Date().toISOString(),
+            card_data: card
           });
         }
         if (rows.length) {
@@ -1236,7 +1237,7 @@ const server = http.createServer(async (req, res) => {
 
       if (req.method === 'GET' && url.pathname === '/api/online/inventory') {
         const cards = await supabaseRestRequest('upo_online_cards', {
-          select: 'card_instance_id,card_id,pack_key,rarity,variant,base_power,power,star_level,obtained_via,acquired_at',
+          select: 'card_instance_id,card_id,pack_key,rarity,variant,base_power,power,star_level,obtained_via,acquired_at,card_data',
           user_id: 'eq.' + user.id,
           order: 'acquired_at.desc',
           limit: '1000'
@@ -1280,9 +1281,10 @@ const server = http.createServer(async (req, res) => {
         if (!result || result.ok !== true) {
           const code = result && result.error;
           const status = code === 'card_not_found' ? 404 :
-            (['insufficient_duplicates','insufficient_coins','max_evolution','idempotency_conflict'].includes(code) ? 409 : 400);
+            (['insufficient_duplicates','insufficient_coins','max_evolution','idempotency_conflict','card_locked'].includes(code) ? 409 : 400);
           const messages = {
             card_not_found:'Không tìm thấy thẻ Online trong kho của tài khoản này.',
+            card_locked:'Hãy mở khóa thẻ trước khi tiến hóa.',
             boss_not_evolvable:'Thẻ Boss không thể tiến hóa.',
             max_evolution:'Thẻ đã đạt cấp tiến hóa tối đa 10★.',
             unsupported_rarity:'Độ hiếm của thẻ chưa hỗ trợ tiến hóa.',
