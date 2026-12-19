@@ -39,6 +39,7 @@ declare
   v_existing public.upo_online_transactions%rowtype;
   v_target public.upo_online_cards%rowtype;
   v_wallet public.wallets%rowtype;
+  v_profile public.upo_online_profiles%rowtype;
   v_duplicate_ids uuid[];
   v_need integer;
   v_base_cost bigint;
@@ -137,7 +138,11 @@ begin
          and card_id = v_target.card_id
          and rarity = v_target.rarity
          and card_instance_id <> v_target.card_instance_id
-       order by acquired_at asc, card_instance_id asc
+       order by case variant
+         when 'Normal' then 0 when 'Foil' then 1 when 'Holographic' then 2
+         when 'Aurora' then 3 when 'Glitch' then 4 when 'Animated' then 5
+         else 6 end,
+         acquired_at asc, card_instance_id asc
        limit v_need
        for update
     ) as matches;
@@ -196,6 +201,10 @@ begin
      and user_id = p_user_id
    returning * into v_target;
 
+  select * into v_profile
+    from public.upo_online_profiles
+   where user_id = p_user_id;
+
   v_result := jsonb_build_object(
     'ok', true,
     'transaction_id', p_idempotency_key,
@@ -204,6 +213,8 @@ begin
     'rarity', v_target.rarity,
     'star_level', v_target.star_level,
     'power', v_target.power,
+    'total_power', coalesce(v_profile.total_power, 0),
+    'card_count', coalesce(v_profile.card_count, 0),
     'consumed_card_instance_ids', to_jsonb(v_duplicate_ids),
     'duplicates_consumed', cardinality(v_duplicate_ids),
     'coins_spent', v_cost,
