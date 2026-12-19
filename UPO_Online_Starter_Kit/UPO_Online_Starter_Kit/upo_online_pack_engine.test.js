@@ -93,7 +93,7 @@ test('catalog has pack-local Limited cards and six-tier card finishes', () => {
   });
   assert.equal(result.items[0].rarity, 'Limited');
   assert.equal(result.items[0].packKey, 'pokemon');
-  assert.equal(result.items[0].power, 400);
+  assert.equal(result.items[0].power, 600);
 });
 
 test('rejects unsupported pack counts and unknown pack names', () => {
