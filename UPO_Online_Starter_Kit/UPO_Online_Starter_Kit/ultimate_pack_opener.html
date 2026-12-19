@@ -2615,7 +2615,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
     line.textContent='Danh hiệu: '+String(item.equipped_title||'TÂN BINH')+' · '+String(item.card_count||0)+' thẻ';
     detail.appendChild(line);
     const power=document.createElement('p');power.className='upo-online-row-power';power.textContent=(Number(item.total_power)||0).toLocaleString('en-US')+' POWER';detail.appendChild(power);
-    const note=document.createElement('p');note.className='upo-online-note';note.textContent='Đây là thông tin công khai do người chơi đồng bộ. POWER hiện chưa được máy chủ xác minh.';detail.appendChild(note);
+    const note=document.createElement('p');note.className='upo-online-note';note.textContent='POWER được tính từ thẻ quà/Redeem có biên nhận máy chủ. Thẻ từ pack mở offline chưa được đồng bộ nên tổng POWER chưa đại diện toàn bộ bộ sưu tập.';detail.appendChild(note);
   }
   async function loadList(path,targetId,query){
     if(!sessionReady())throw new Error('Hãy đăng nhập tài khoản UPO trước.');
@@ -2639,16 +2639,16 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
     const sessionAtStart=readPlayerSession(),tokenAtStart=sessionAtStart?.access_token,userAtStart=sessionAtStart?.user?.id||'';
     try{
       const profile=state.profile||{};
-      const totalPower=(Array.isArray(state.collection)?state.collection:[]).reduce((sum,card)=>sum+Math.max(0,Number(card.power)||0),0);
+      // Import only cards backed by server-issued gift/redeem receipts before saving the profile.
+      const inventorySync=await playerApiRequest('/api/online/inventory/sync-rewards',{method:'POST',body:{}});
       const data=await playerApiRequest('/api/online/profile',{method:'PUT',body:{
         display_name:profile.name||'UPO PLAYER',avatar:profile.avatar||'👑',
         frame:profile.frame||'classic',equipped_title:profile.equippedTitle||'TÂN BINH',
-        total_power:totalPower,card_count:Array.isArray(state.collection)?state.collection.length:0,
         is_public:!!byId('upoOnlinePublic')?.checked
       }});
       const current=readPlayerSession();
       if(!current?.access_token||current.access_token!==tokenAtStart||(userAtStart&&current.user?.id!==userAtStart))return;
-      if(status)status.textContent='✅ Đã đồng bộ hồ sơ Online. POWER đang ở chế độ tự khai báo, chưa xác minh chống chỉnh sửa.';
+      if(status)status.textContent='✅ Đã đồng bộ hồ sơ. POWER hiện chỉ tính thẻ quà/Redeem có biên nhận máy chủ ('+Number(inventorySync.card_count||0)+' thẻ); pack mở offline chưa được tính.';
       if(data.profile&&!data.profile.is_public&&status)status.textContent='✅ Đã lưu hồ sơ ở chế độ riêng tư; hồ sơ không xuất hiện trong danh sách công khai.';
     }catch(error){
       const current=readPlayerSession();
