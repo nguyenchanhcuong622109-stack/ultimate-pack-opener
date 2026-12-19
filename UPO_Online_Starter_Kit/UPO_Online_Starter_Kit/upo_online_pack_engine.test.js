@@ -121,12 +121,12 @@ test('all inline game JavaScript parses without executing browser code', () => {
 test('password recovery has server-side Auth routes and a dedicated player UI', () => {
   const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
   const html = fs.readFileSync(path.join(__dirname, 'ultimate_pack_opener.html'), 'utf8');
-  assert.match(server, /url\\.pathname === '\/api\/auth\/recover'/);
-  assert.match(server, /url\\.pathname === '\/api\/auth\/password\/update'/);
-  assert.match(server, /\/auth\/v1\/recover/);
-  assert.match(server, /\/auth\/v1\/user/);
-  assert.match(server, /PUBLIC_APP_URL/);
-  assert.match(html, /id="playerForgotPasswordButton"/);
-  assert.match(html, /id="playerPasswordRecoverySubmit"/);
-  assert.match(html, /type!=='recovery'/);
+  assert.ok(server.includes("url.pathname === '/api/auth/recover'"));
+  assert.ok(server.includes("url.pathname === '/api/auth/password/update'"));
+  assert.ok(server.includes('/auth/v1/recover'));
+  assert.ok(server.includes('/auth/v1/user'));
+  assert.ok(server.includes('PUBLIC_APP_URL'));
+  assert.ok(html.includes('id="playerForgotPasswordButton"'));
+  assert.ok(html.includes('id="playerPasswordRecoverySubmit"'));
+  assert.ok(html.includes("type!=='recovery'"));
 });
