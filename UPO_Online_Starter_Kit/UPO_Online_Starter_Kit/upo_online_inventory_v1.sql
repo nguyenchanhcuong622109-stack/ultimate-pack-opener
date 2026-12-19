@@ -95,7 +95,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = pg_catalog, public
-as $
+as $$
 declare
   calculated_power bigint;
   calculated_count bigint;
@@ -113,7 +113,7 @@ begin
 
   return new;
 end;
-$;
+$$;
 
 revoke all on function public.upo_initialize_online_profile_power() from public, anon, authenticated;
 
