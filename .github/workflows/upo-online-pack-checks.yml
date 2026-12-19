@@ -9,7 +9,7 @@ on:
       - '.github/workflows/upo-online-pack-checks.yml'
   pull_request:
     branches:
-      - feature/upo-online-player-directory
+      - main
     paths:
       - 'UPO_Online_Starter_Kit/UPO_Online_Starter_Kit/**'
       - '.github/workflows/upo-online-pack-checks.yml'
