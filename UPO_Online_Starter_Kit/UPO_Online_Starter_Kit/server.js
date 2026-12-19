@@ -483,7 +483,7 @@ async function supabaseRestRequest(resource, query = {}, options = {}) {
   if (!response.ok) {
     const message = data && (data.message || data.hint || data.details);
     const status = response.status === 409 ? 409 : (response.status >= 400 && response.status < 500 ? 400 : 502);
-    throw Object.assign(new Error(message || 'Supabase Data API từ chối yêu cầu (' + response.status + ').'), { status });
+    throw Object.assign(new Error(message || 'Supabase Data API từ chối yêu cầu (' + response.status + ').'), { status, code: 'SUPABASE_DATA_API' });
   }
   return data;
 }
@@ -1211,6 +1211,10 @@ const server = http.createServer(async (req, res) => {
 
       return json(res, 404, { error: 'Không tìm thấy API Online này.' });
     } catch (error) {
+      if (error.code === 'SUPABASE_DATA_API') {
+        console.error('[UPO Online] Supabase request failed:', error.message);
+        return json(res, error.status || 502, { error: 'Dịch vụ UPO Online đang gặp sự cố. Hãy thử lại sau.' });
+      }
       return json(res, error.status || 500, { error: error.message || 'Không thể tải UPO Online.' });
     }
   }
