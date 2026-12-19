@@ -14,7 +14,7 @@ create table if not exists public.upo_online_profiles (
   equipped_title text not null default 'TÂN BINH'
     check (char_length(equipped_title) between 1 and 40),
   total_power integer not null default 0
-    check (total_power between 0 and 10000000),
+    check (total_power between 0 and 100000000),
   card_count integer not null default 0
     check (card_count between 0 and 100000),
   is_public boolean not null default true,
