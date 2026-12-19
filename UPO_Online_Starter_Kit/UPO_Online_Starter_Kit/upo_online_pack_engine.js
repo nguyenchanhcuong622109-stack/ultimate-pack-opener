@@ -122,7 +122,14 @@ function createPackEngine(options = {}) {
     if (!pool.length) pool = cardsByPack.get(packKey).filter((card) => card.rarity === 'Common');
     if (!pool.length) throw new Error('No eligible cards for pack ' + packKey + ' and rarity ' + rarity + '.');
 
-    const source = pool[randomInt(0, pool.length)];
+    const sourceIndex = Number(weightedPick(pool.map((card, index) => {
+      const weight = card.is_custom_card === true ? Number(card.drop_weight ?? 1) : 1;
+      if (!Number.isFinite(weight) || weight < 0.01 || weight > 1000) {
+        throw new RangeError('Custom card drop weight is invalid.');
+      }
+      return [String(index), weight];
+    }), randomInt));
+    const source = pool[sourceIndex];
     const variant = weightedPick(VARIANT_WEIGHTS, randomInt);
     const powerRange = powerRanges[rarity];
     const isCustom = source.is_custom_card === true;
