@@ -736,6 +736,9 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
   <div class="collectionhead dashboard-subhead"><h3>🖼️ CARD SHOWCASE</h3><span class="achievement">TỐI ĐA 5 THẺ YÊU THÍCH</span></div>
   <p class="tiny">Đánh dấu ⭐ YÊU THÍCH trong album để đưa thẻ lên Showcase. Nút 🔒 KHÓA THẺ riêng biệt sẽ bảo vệ thẻ khỏi bán, đổi hoặc dùng làm nguyên liệu.</p>
   <div class="showcase-grid" id="cardShowcase"><div class="empty">Chưa có thẻ trưng bày. Hãy chọn thẻ yêu thích trong album!</div></div>
+  <div class="collectionhead dashboard-subhead"><h3>🌐 CUSTOM CARD CATALOG</h3><span class="achievement" id="customCardCatalogCount">0 thẻ</span></div>
+  <p class="tiny">Danh mục thẻ tùy chỉnh do Admin phát hành trên server. Thẻ chưa sở hữu vẫn hiển thị tại đây.</p>
+  <div class="showcase-grid" id="customCardCatalog"><div class="empty">Đang tải danh mục thẻ tùy chỉnh...</div></div>
  </section>
 <section class="panel section" id="collectionCardsPanel" aria-label="Bộ sưu tập thẻ">
   <div class="collectionhead"><h2>📚 Bộ sưu tập</h2><b id="collectionCount" class="tiny" style="margin:0">0 thẻ</b></div>
@@ -1390,9 +1393,26 @@ function packKeyFromName(packName){return Object.keys(DATA).find(k=>DATA[k].name
 function cardSellValue(c){return Math.floor((SELL[c.rarity]||10)*(VARIANT_MULTIPLIER[c.variant||'Normal']||1));}
 function cardExchangeValue(c){return Math.floor((EXCHANGE_BASE[c.rarity]||1)*(VARIANT_MULTIPLIER[c.variant||'Normal']||1));}
 function sourceRarityFor(rarity){return HIGH_PRINT_TIERS.has(rarity)?'*':rarity;}
+let UPO_CUSTOM_CARD_CATALOG=[],UPO_CUSTOM_CARD_PACKS=[];
 function cardsForRarity(packKey,rarity){if(!DATA[packKey])return [];if(rarity==='Limited')return DATA[packKey].cards.filter(c=>c[2]==='Limited');const source=sourceRarityFor(rarity);return source==='*'?DATA[packKey].cards.filter(c=>c[2]!=='Limited') : DATA[packKey].cards.filter(c=>c[2]===source);}
 function cardFromTuple(c,packKey,variant='Normal',rarityOverride){const meta=c[3]||{};const rarity=rarityOverride||c[2];const basePower=c[0]==='ChatGPT Companion'?178:generatedPower(rarity);return {id:(crypto.randomUUID?crypto.randomUUID():`${Date.now()}-${Math.random()}`),cardId:meta.cardId||`${packKey}-${c[0]}`,name:c[0],emoji:c[1],rarity,pack:DATA[packKey].name,packKey,fav:false,favorite:false,power:basePower,basePower,starLevel:1,evolutionLevel:1,variant,description:meta.description||`${c[0]} là thẻ sưu tập thuộc ${DATA[packKey].name}.`,visualMotif:meta.visualMotif||'',animationId:meta.animationId||`UAS-${String(packKey).toUpperCase()}-${String(c[0]).toUpperCase().replace(/[^A-Z0-9]+/g,'-')}`,animationScene:meta.animationScene||`${c[0]} xuất hiện trong một cảnh riêng của ${DATA[packKey].name}; ánh sáng và nền chuyển động quanh nhân vật trước khi dừng ở tư thế trưng bày thẻ.`,animationDurationMs:meta.animationDurationMs||5000};}
-function drawCard(premium=false){const packKey=state.selectedPack in DATA?state.selectedPack:'pokemon';const pack=DATA[packKey];const rolled=rollRarity(!!premium,packKey);const pool=cardsForRarity(packKey,rolled.rarity);const fallback=pack.cards.filter(c=>c[2]==='Common');const sourcePool=pool.length?pool:fallback;const c=sourcePool[Math.floor(Math.random()*sourcePool.length)];return cardFromTuple(c,packKey,rollVariant(),rolled.rarity);}
+function drawCard(premium=false){
+ const packKey=state.selectedPack in DATA?state.selectedPack:'pokemon';const pack=DATA[packKey];
+ const rolled=rollRarity(!!premium,packKey);
+ const candidates=UPO_CUSTOM_CARD_PACKS.filter(card=>card&&card.is_active===true&&Array.isArray(card.pack_rules)&&card.rarity===rolled.rarity)
+  .map(card=>({card,rule:card.pack_rules.find(rule=>rule&&rule.pack_key===packKey)}))
+  .filter(entry=>entry.rule&&Number(entry.rule.drop_weight)>0);
+ const totalWeight=Math.min(100,candidates.reduce((sum,entry)=>sum+(Number(entry.rule.drop_weight)||0),0));
+ if(totalWeight>0&&Math.random()*100<totalWeight){
+  let cursor=Math.random()*totalWeight,picked=candidates[candidates.length-1];
+  for(const entry of candidates){cursor-=Number(entry.rule.drop_weight)||0;if(cursor<0){picked=entry;break;}}
+  const card=picked.card,basePower=Math.max(10,Math.min(MAX_POWER,Math.round(Number(card.power)||50)));
+  return {id:(crypto.randomUUID?crypto.randomUUID():`custom-${Date.now()}-${Math.random()}`),cardId:card.card_id,name:card.name,emoji:card.emoji,rarity:card.rarity,pack:pack.name,packKey,fav:false,favorite:false,power:basePower,basePower,starLevel:1,evolutionLevel:1,variant:rollVariant(),description:card.description||'Thẻ tùy chỉnh do Admin UPO tạo.',visualMotif:'',animationId:'UAS-CUSTOM-'+card.card_id,animationScene:card.name+' xuất hiện trong một cảnh riêng của UPO.',animationDurationMs:5000,isCustomCard:true,customCardVersion:Math.max(1,Number(card.version)||1)};
+ }
+ const pool=cardsForRarity(packKey,rolled.rarity),fallback=pack.cards.filter(c=>c[2]==='Common');
+ const sourcePool=pool.length?pool:fallback,c=sourcePool[Math.floor(Math.random()*sourcePool.length)];
+ return cardFromTuple(c,packKey,rollVariant(),rolled.rarity);
+}
 function makeCard(card,packName,rarity=card[2],variant='Normal'){const packKey=packKeyFromName(packName);return cardFromTuple(card,packKey,variant,rarity);}
 function allCardPools(rarity){return Object.entries(DATA).flatMap(([key,d])=>cardsForRarity(key,rarity).map(c=>({card:c,key,packName:d.name})));}
 function nextRarity(r){let i=rarityIndex(r)+1;if(RARITIES[i]==='Boss')i++;return RARITIES[Math.min(RARITIES.length-1,i)];}
@@ -1524,6 +1544,16 @@ function renderCollection(){
  host.innerHTML=pageItems.map(c=>{const duplicate=state.collection.some(x=>x.id!==c.id&&!x.fav&&cardKey(x)===cardKey(c));const capped=(c.power||50)>=MAX_POWER;const variant=c.variant||'Normal';const replay=variant==='Animated'?`<button class="replay-scene" data-replay="${escapeHTML(c.id)}">▶ HOẠT CẢNH</button>`:'';const stars='★'.repeat(Math.max(1,Math.min(MAX_EVOLUTION,c.starLevel||1)));const skill=cardPackSkill(c);return `<div class="mini ${c.fav?'fav':''} ${c.favorite?'favorite':''} ${c.rarity} ${variantClass(variant)}"><div class="em">${escapeHTML(c.emoji)}</div><b>${escapeHTML(c.name)}</b><small>${escapeHTML(c.rarity)} · ${escapeHTML(c.pack)}</small><small class="variant-label-inline">${escapeHTML(variant.toUpperCase())} · ${stars}</small><small class="variant-label-inline">${skill.icon} ${escapeHTML(skill.name)} · ${escapeHTML(RARITY_SKILLS[c.rarity]||'Đòn cơ bản')}${(c.starLevel||1)>=6?' · '+evolutionStageName(c.starLevel):''}</small><div class="price">⚡ POWER ${c.power||50} · 💰 ${money(cardSellValue(c))} xu</div>${replay}<div class="mini-tools"><button class="starbtn ${c.favorite?'active':''}" data-star="${escapeHTML(c.id)}">${c.favorite?'★ ĐÃ YÊU THÍCH':'☆ YÊU THÍCH'}</button><button class="favbtn ${c.fav?'active':''}" data-fav="${escapeHTML(c.id)}">${c.fav?'🔒 ĐANG KHÓA':'🔓 KHÓA THẺ'}</button></div><div class="mini-actions"><button class="green" data-sell="${escapeHTML(c.id)}" ${c.fav?'disabled':''}>BÁN</button><button class="fusebtn" data-fuse="${escapeHTML(c.id)}" ${(!duplicate||capped||c.rarity==='Boss')?'disabled':''}>✦ HỢP NHẤT POWER</button></div></div>`;}).join('');
 }
 function bossCardOwned(boss){return state.collection.some(c=>c.bossKey===boss.id||(c.rarity==='Boss'&&c.name===boss.card.name));}
+function renderCustomCardCatalog(){
+ const host=$('customCardCatalog'),count=$('customCardCatalogCount');if(!host)return;
+ const cards=Array.isArray(UPO_CUSTOM_CARD_CATALOG)?UPO_CUSTOM_CARD_CATALOG:[];
+ if(count)count.textContent=cards.length+' thẻ';
+ if(!cards.length){host.innerHTML='<div class="empty">Chưa có thẻ tùy chỉnh nào được Admin phát hành trong danh mục chung.</div>';return;}
+ host.innerHTML=cards.map(card=>{
+  const packs=(card.pack_rules||[]).filter(rule=>Number(rule.drop_weight)>0).map(rule=>({pokemon:'Pokémon',football:'Football',meme:'Meme',basketball:'Basketball',anime_heroes:'Anime Heroes',supercar:'Supercar'}[rule.pack_key]||rule.pack_key));
+  return '<article class="showcase-card"><div class="showcase-art">'+escapeHTML(card.emoji||'🎴')+'</div><b>'+escapeHTML(card.name||'Custom Card')+'</b><small>'+escapeHTML(card.card_id)+' · '+escapeHTML(card.rarity)+'</small><small class="showcase-power">⚡ POWER '+Number(card.power||0)+'</small><small>Pack: '+escapeHTML(packs.join(', ')||'Chỉ danh mục chung')+'</small></article>';
+ }).join('');
+}
 function renderCollectionDashboard(){
  const album=$('albumPacks');if(!album)return;
  const ownedByPack={};let totalOwned=0,totalCards=0,packCount=0;
@@ -1542,6 +1572,7 @@ function renderCollectionDashboard(){
  $('bossMasteryGrid').innerHTML=BOSSES.map(b=>{const owned=bossCardOwned(b);return `<article class="boss-mastery-item ${owned?'owned':'missing'}"><span class="boss-mastery-art">${escapeHTML(b.emoji)}</span><span><b>${escapeHTML(b.card.name)}</b><small>${owned?'✅ Đã sở hữu':'🔒 Chưa sở hữu'} · ${escapeHTML(b.category)}</small></span></article>`;}).join('');
  const showcase=state.collection.filter(c=>c.favorite).sort((a,b)=>rarityIndex(b.rarity)-rarityIndex(a.rarity)||(b.power||50)-(a.power||50)).slice(0,5);
  $('cardShowcase').innerHTML=showcase.length?showcase.map(c=>`<article class="showcase-card ${variantClass(c.variant||'Normal')}"><div class="showcase-art">${escapeHTML(c.emoji)}</div><b>${escapeHTML(c.name)}</b><small>${escapeHTML(c.rarity)} · ${escapeHTML(c.pack)}</small><small>${escapeHTML(c.variant||'Normal')} · ${Math.max(1,Number(c.starLevel)||1)}★</small><small class="showcase-power">⚡ POWER ${Number(c.power)||50}</small></article>`).join(''):'<div class="empty">Chưa có thẻ trưng bày. Hãy nhấn ☆ YÊU THÍCH trong album!</div>';
+ renderCustomCardCatalog();
 }
 function renderExchange(){const wallet=$('exchangeWallet');if(!wallet)return;wallet.innerHTML=Object.keys(DATA).map(k=>`<div class="exchange-wallet-item"><span>${DATA[k].icon} ${escapeHTML(DATA[k].name)}</span><b>${money(state.exchangePoints?.[k]||0)} EP</b></div>`).join('');const key=$('exchangePack').value||'pokemon';const rarity=$('exchangeRarity').value||'Rare';const cost=EXCHANGE_COST[rarity]||999999;const owned=new Set(state.collection.filter(c=>c.pack===DATA[key].name).map(c=>`${c.name}|${c.rarity}`));const missing=cardsForRarity(key,rarity).filter(c=>!owned.has(`${c[0]}|${rarity}`));const balance=state.exchangePoints?.[key]||0;$('exchangeInfo').textContent=`${DATA[key].name} · ${rarity}: cần ${money(cost)} EP · bạn có ${money(balance)} EP · còn ${missing.length} thẻ chưa sở hữu ở độ hiếm này.`;$('exchangeRedeem').disabled=balance<cost||!missing.length;}
 function redeemExchange(){const key=$('exchangePack').value,rarity=$('exchangeRarity').value,cost=EXCHANGE_COST[rarity];const owned=new Set(state.collection.filter(c=>c.pack===DATA[key].name).map(c=>`${c.name}|${c.rarity}`));const missing=cardsForRarity(key,rarity).filter(c=>!owned.has(`${c[0]}|${rarity}`));if(!missing.length){toast('Bạn đã sở hữu toàn bộ thẻ ở độ hiếm này trong bộ pack.');return;}if((state.exchangePoints[key]||0)<cost){toast('Chưa đủ Exchange Points.');return;}const picked=missing[Math.floor(Math.random()*missing.length)];state.exchangePoints[key]-=cost;const card=makeCard(picked,DATA[key].name,rarity,'Normal');state.collection.unshift(card);gainXP(15);setNotice(`🔷 Đổi thành công ${picked[0]} · ${rarity}!`);toast(`Đã đổi ${picked[0]} từ Exchange Shop.`);renderAll();save();}
@@ -3378,5 +3409,38 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
 
 
 
+
+<script>
+(async function loadUpoCustomCardCatalog(){
+ try{
+  const response=await fetch('/api/custom-cards',{cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'Không tải được Custom Card Catalog.');
+  UPO_CUSTOM_CARD_CATALOG=Array.isArray(data.items)?data.items:[];
+  UPO_CUSTOM_CARD_PACKS=Array.isArray(data.pack_cards)?data.pack_cards:[];
+  const updates=Array.isArray(data.owned_updates)?data.owned_updates:[];
+  const byId=new Map(updates.map(card=>[card.card_id,card]));
+  let changed=false;
+  for(const owned of state.collection||[]){
+   const master=byId.get(owned.cardId);if(!master)continue;
+   const oldVersion=Math.max(1,Number(owned.customCardVersion)||1);
+   const updateVersion=Math.max(1,Number(master.update_existing_version)||1);
+   if(oldVersion>=updateVersion)continue;
+   const star=Math.max(1,Math.min(MAX_EVOLUTION,Number(owned.starLevel)||1));
+   const basePower=Math.max(10,Math.min(MAX_POWER,Math.round(Number(master.power)||50)));
+   owned.name=master.name;owned.emoji=master.emoji;owned.rarity=master.rarity;
+   owned.packKey=master.pack_key;owned.pack=DATA[master.pack_key]?.name||master.pack_key;
+   owned.description=master.description||'';owned.basePower=basePower;
+   owned.power=Math.min(MAX_POWER,Math.round(basePower*(1+(star-1)*0.05)));
+   owned.isCustomCard=true;owned.customCardVersion=updateVersion;changed=true;
+  }
+  if(changed){save();renderAll();}
+  renderCustomCardCatalog();
+ }catch(error){
+  const host=$('customCardCatalog');if(host)host.innerHTML='<div class="empty">Danh mục thẻ tùy chỉnh tạm thời chưa tải được.</div>';
+  console.warn('[UPO Card Creator]',error);
+ }
+})();
+</script>
 </body></html>
 
