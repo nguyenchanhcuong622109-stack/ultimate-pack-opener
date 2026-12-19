@@ -1244,6 +1244,52 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { ok: true, items: cards || [] });
       }
 
+      if (req.method === 'POST' && url.pathname === '/api/online/evolve') {
+        if (rateLimited(req, 'online-evolution', 12, 60_000, user.id)) {
+          return json(res, 429, { error: 'Bạn tiến hóa thẻ Online quá nhanh. Hãy thử lại sau.' });
+        }
+        const body = await readBody(req);
+        const cardInstanceId = String(body.card_instance_id || '').trim();
+        const idempotencyKey = String(body.idempotency_key || '').trim();
+        const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+        if (!uuidPattern.test(cardInstanceId)) {
+          return json(res, 400, { error: 'ID thẻ Online không hợp lệ.' });
+        }
+        if (!uuidPattern.test(idempotencyKey)) {
+          return json(res, 400, { error: 'Thiếu mã giao dịch chống trừ xu lặp. Hãy tạo idempotency_key dạng UUID.' });
+        }
+        const result = await supabaseRestRequest('rpc/upo_online_evolve_card', {}, {
+          method: 'POST',
+          body: {
+            p_user_id: user.id,
+            p_idempotency_key: idempotencyKey,
+            p_card_instance_id: cardInstanceId
+          }
+        });
+        if (!result || result.ok !== true) {
+          const code = result && result.error;
+          const status = code === 'card_not_found' ? 404 :
+            (['insufficient_duplicates','insufficient_coins','max_evolution','idempotency_conflict'].includes(code) ? 409 : 400);
+          const messages = {
+            card_not_found:'Không tìm thấy thẻ Online trong kho của tài khoản này.',
+            boss_not_evolvable:'Thẻ Boss không thể tiến hóa.',
+            max_evolution:'Thẻ đã đạt cấp tiến hóa tối đa 10★.',
+            unsupported_rarity:'Độ hiếm của thẻ chưa hỗ trợ tiến hóa.',
+            insufficient_duplicates:'Chưa đủ thẻ trùng cùng Card ID và độ hiếm.',
+            insufficient_coins:'Ví Online không đủ Coins để tiến hóa.',
+            idempotency_conflict:'Mã giao dịch đã được dùng cho một yêu cầu khác.'
+          };
+          return json(res, status, {
+            error: messages[code] || 'Máy chủ chưa thể tiến hóa thẻ Online lúc này.',
+            code: code || 'evolution_failed',
+            required: result && result.required,
+            available: result && result.available,
+            coins_required: result && result.coins_required
+          });
+        }
+        return json(res, 200, result);
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/online/profile') {
         const rows = await supabaseRestRequest('upo_online_profiles', {
           select: 'user_id,display_name,avatar,frame,equipped_title,total_power,card_count,is_public,updated_at',
