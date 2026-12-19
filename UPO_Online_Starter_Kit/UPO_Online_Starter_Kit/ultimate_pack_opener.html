@@ -1046,6 +1046,7 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
    <h3>🔎 PLAYER LIST · DANH SÁCH NGƯỜI CHƠI</h3>
    <div class="upo-online-actions"><input id="upoOnlineSearch" maxlength="22" autocomplete="off" placeholder="Tìm theo tên người chơi" aria-label="Tìm người chơi"><button type="button" id="upoOnlineSearchButton">TÌM KIẾM</button><button type="button" class="secondary" id="upoOnlineLoadPlayers">TẢI TẤT CẢ</button></div>
    <div id="upoOnlinePlayers" class="tiny">Đăng nhập để tải danh sách người chơi.</div>
+   <div id="upoOnlinePlayerDetail" class="upo-online-card" hidden aria-live="polite" style="margin-top:10px"></div>
   </article>
  </div>
 </section>
@@ -2585,9 +2586,12 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
   function renderRows(targetId,items,ranked){
     const host=byId(targetId);if(!host)return;
     host.replaceChildren();
+    const detail=byId('upoOnlinePlayerDetail');
+    if(detail){detail.hidden=true;detail.replaceChildren();}
     if(!Array.isArray(items)||!items.length){const empty=document.createElement('p');empty.className='tiny';empty.textContent='Chưa có người chơi phù hợp.';host.appendChild(empty);return;}
     items.forEach((item,index)=>{
-      const row=document.createElement('div');row.className='upo-online-row';
+      const row=document.createElement('button');row.type='button';row.className='upo-online-row';row.style.width='100%';row.style.textAlign='left';row.setAttribute('aria-label','Xem hồ sơ '+String(item.display_name||'UPO PLAYER'));
+      row.addEventListener('click',()=>showPublicProfile(item));
       const avatar=document.createElement('span');avatar.className='upo-online-avatar';avatar.textContent=String(item.avatar||'👑');row.appendChild(avatar);
       const main=document.createElement('div');main.className='upo-online-row-main';
       const name=document.createElement('b');name.textContent=(ranked?(index+1)+'. ':'')+String(item.display_name||'UPO PLAYER');main.appendChild(name);
@@ -2596,10 +2600,23 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
       host.appendChild(row);
     });
   }
+  function showPublicProfile(item){
+    const detail=byId('upoOnlinePlayerDetail');if(!detail)return;
+    detail.replaceChildren();detail.hidden=false;
+    const heading=document.createElement('h3');heading.textContent='👤 '+String(item.display_name||'UPO PLAYER');detail.appendChild(heading);
+    const line=document.createElement('p');line.className='tiny';
+    line.textContent='Danh hiệu: '+String(item.equipped_title||'TÂN BINH')+' · '+String(item.card_count||0)+' thẻ';
+    detail.appendChild(line);
+    const power=document.createElement('p');power.className='upo-online-row-power';power.textContent=(Number(item.total_power)||0).toLocaleString('en-US')+' POWER';detail.appendChild(power);
+    const note=document.createElement('p');note.className='upo-online-note';note.textContent='Đây là thông tin công khai do người chơi đồng bộ. POWER hiện chưa được máy chủ xác minh.';detail.appendChild(note);
+  }
   async function loadList(path,targetId,query){
     if(!sessionReady())throw new Error('Hãy đăng nhập tài khoản UPO trước.');
+    const session=readPlayerSession(),token=session?.access_token,userId=session?.user?.id||'';
     const params=new URLSearchParams({limit:'30'});if(query)params.set('q',query);
     const data=await playerApiRequest(path+'?'+params.toString());
+    const current=readPlayerSession();
+    if(!current?.access_token||current.access_token!==token||(userId&&current.user?.id!==userId))return;
     renderRows(targetId,data.items||[],path.endsWith('leaderboard'));
   }
   byId('upoOnlineSyncProfile')?.addEventListener('click',async()=>{
@@ -2607,6 +2624,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
     if(!sessionReady()){if(status)status.textContent='🔐 Hãy đăng nhập tài khoản UPO trước.';return;}
     button.disabled=true;
     try{
+      const sessionAtStart=readPlayerSession(),tokenAtStart=sessionAtStart?.access_token,userAtStart=sessionAtStart?.user?.id||'';
       const profile=state.profile||{};
       const totalPower=(Array.isArray(state.collection)?state.collection:[]).reduce((sum,card)=>sum+Math.max(0,Number(card.power)||0),0);
       const data=await playerApiRequest('/api/online/profile',{method:'PUT',body:{
@@ -2615,6 +2633,8 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
         total_power:totalPower,card_count:Array.isArray(state.collection)?state.collection.length:0,
         is_public:!!byId('upoOnlinePublic')?.checked
       }});
+      const current=readPlayerSession();
+      if(!current?.access_token||current.access_token!==tokenAtStart||(userAtStart&&current.user?.id!==userAtStart))return;
       if(status)status.textContent='✅ Đã đồng bộ hồ sơ Online. POWER đang ở chế độ tự khai báo, chưa xác minh chống chỉnh sửa.';
       if(data.profile&&!data.profile.is_public&&status)status.textContent='✅ Đã lưu hồ sơ ở chế độ riêng tư; hồ sơ không xuất hiện trong danh sách công khai.';
     }catch(error){if(status)status.textContent='❌ '+error.message;}
