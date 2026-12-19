@@ -1306,7 +1306,7 @@ const server = http.createServer(async (req, res) => {
             return json(res, 200, result);
           } catch (error) {
             if (error.code === 'SUPABASE_DATA_API' &&
-                /upo_online_open_packs|upo_online_pack_state|schema cache|function/i.test(String(error.message || ''))) {
+                /upo_online_open_packs|upo_online_pack_state|upo_online_cards|schema cache|function/i.test(String(error.message || ''))) {
               return json(res, 503, { error: 'Chưa cài upo_online_pack_opening_v1.sql sau migration kho Online. Chưa có giao dịch nào được xác nhận.' });
             }
             throw error;
@@ -1389,14 +1389,18 @@ const server = http.createServer(async (req, res) => {
           });
         }
         const profileRows = await supabaseRestRequest('upo_online_profiles', {
-          select: 'card_count,total_power',
+          select: 'verified_card_count,verified_total_power,verified_inventory_updated_at',
           user_id: 'eq.' + user.id,
           limit: '1'
         });
-        const verified = (profileRows || [])[0] || { card_count: 0, total_power: 0 };
+        const verified = (profileRows || [])[0] || {
+          verified_card_count: 0, verified_total_power: 0, verified_inventory_updated_at: null
+        };
         return json(res, 200, { ok: true, imported_receipts: rows.length,
-          card_count: Number(verified.card_count) || 0, total_power: Number(verified.total_power) || 0,
-          note: 'Chỉ gồm thẻ quà/redeem có biên nhận server; pack mở offline chưa được tính.' });
+          card_count: Number(verified.verified_card_count) || 0,
+          total_power: Number(verified.verified_total_power) || 0,
+          verified_inventory_updated_at: verified.verified_inventory_updated_at || null,
+          note: 'Chỉ gồm thẻ quà/redeem và pack Online đã ghi nhận ở máy chủ; pack offline chưa được tính.' });
       }
 
       if (req.method === 'GET' && url.pathname === '/api/online/inventory') {
