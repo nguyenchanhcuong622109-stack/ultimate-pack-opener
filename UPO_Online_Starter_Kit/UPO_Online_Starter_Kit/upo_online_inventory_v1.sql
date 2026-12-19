@@ -93,4 +93,15 @@ create trigger upo_online_cards_recalculate_profile
 after insert or update or delete on public.upo_online_cards
 for each row execute function public.upo_recalculate_online_profile_power();
 
+-- Remove any historical browser-reported totals. From this point onward, the
+-- profile aggregate is derived exclusively from protected server inventory.
+update public.upo_online_profiles p
+set total_power = coalesce((
+      select sum(c.power) from public.upo_online_cards c where c.user_id = p.user_id
+    ), 0)::integer,
+    card_count = coalesce((
+      select count(*) from public.upo_online_cards c where c.user_id = p.user_id
+    ), 0)::integer,
+    updated_at = now();
+
 commit;
