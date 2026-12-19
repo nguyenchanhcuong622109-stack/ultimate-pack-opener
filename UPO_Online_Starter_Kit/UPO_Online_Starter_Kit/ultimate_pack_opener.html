@@ -2412,15 +2412,15 @@ function showExchangeHub(page){
 function renderTriplePikachuExchange(){
  const status=$('exchangeTriplePikachuStatus'),button=$('exchangeTriplePikachuButton');
  if(!status||!button)return;
- const available=state.collection.filter(c=>c.name==='Pikachu'&&(c.packKey==='pokemon'||c.pack===DATA.pokemon.name)&&!c.fav);
- const locked=state.collection.filter(c=>c.name==='Pikachu'&&(c.packKey==='pokemon'||c.pack===DATA.pokemon.name)&&!!c.fav);
+ const available=state.collection.filter(c=>c.name==='Pikachu'&&c.rarity==='Common'&&(c.packKey==='pokemon'||c.pack===DATA.pokemon.name)&&!c.fav);
+ const locked=state.collection.filter(c=>c.name==='Pikachu'&&c.rarity==='Common'&&(c.packKey==='pokemon'||c.pack===DATA.pokemon.name)&&!!c.fav);
  status.textContent=available.length
   ?'Bạn có '+available.length+' Pikachu có thể đổi'+(locked.length?' · '+locked.length+' Pikachu đang khóa, không thể dùng.':'')+'. Mỗi giao dịch tiêu hao đúng 3 Pikachu.'
   :'Bạn chưa có Pikachu chưa khóa. Hãy sở hữu Pikachu trong pack Pokémon để mở khóa giao dịch.'+(locked.length?' Hiện có '+locked.length+' Pikachu đang khóa.':'');
  button.disabled=available.length<3;
 }
 function exchangeTriplePikachu(){
- const indexes=state.collection.map((c,i)=>({c,i})).filter(x=>x.c.name==='Pikachu'&&(x.c.packKey==='pokemon'||x.c.pack===DATA.pokemon.name)&&!x.c.fav).slice(0,3).map(x=>x.i);
+ const indexes=state.collection.map((c,i)=>({c,i})).filter(x=>x.c.name==='Pikachu'&&x.c.rarity==='Common'&&(x.c.packKey==='pokemon'||x.c.pack===DATA.pokemon.name)&&!x.c.fav).slice(0,3).map(x=>x.i);
  if(indexes.length<3){renderTriplePikachuExchange();toast('Bạn cần đủ 3 thẻ Pikachu Common chưa khóa để trao đổi.');return;}
  if(!window.confirm('Đổi 3 Pikachu Pokémon (Common) lấy Triple Pikachu (Limited · POWER 600)?\\n\\nThẻ Pikachu đã chọn sẽ bị tiêu hao.'))return;
  indexes.sort((a,b)=>b-a).forEach(i=>state.collection.splice(i,1));
