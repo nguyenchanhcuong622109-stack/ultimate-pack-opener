@@ -1248,6 +1248,19 @@ function parseGameEconomyWeights(source,label){
  if(Math.abs(total-100)>0.011)throw new Error(label+' từ máy chủ không có tổng 100%.');
  return GAME_ECONOMY_RARITIES.map((rarity,index)=>[rarity,values[index]]);
 }
+function updateStandardPackEconomyUI(selectedKey=state&&state.selectedPack){
+ document.querySelectorAll('.pack[data-pack]').forEach(button=>{
+  const key=button.dataset.pack,pack=DATA[key];
+  if(!pack)return;
+  const label=button.querySelector('small');
+  if(label)label.textContent=money(pack.cost)+' xu · '+pack.cards.length+' thẻ · STANDARD';
+ });
+ const key=selectedKey in DATA?selectedKey:'pokemon',pack=DATA[key];
+ if(!pack)return;
+ if($('open1'))$('open1').textContent='✨ MỞ 1 STANDARD PACK · '+money(pack.cost)+' XU';
+ if($('open5'))$('open5').textContent='MỞ 5 STANDARD PACK · '+money(Math.floor(pack.cost*5*.96))+' XU';
+ if($('open10'))$('open10').textContent='MỞ 10 STANDARD PACK · '+money(Math.floor(pack.cost*10*.92))+' XU';
+}
 function applyServerGameEconomy(config){
  if(!config||typeof config!=='object')throw new Error('Máy chủ không trả về cấu hình kinh tế.');
  const prices={};
@@ -1271,12 +1284,8 @@ function applyServerGameEconomy(config){
   standard_weights:Object.fromEntries(standard),premium_weights:Object.fromEntries(premium)};
  GAME_ECONOMY_PACK_KEYS.forEach(key=>{DATA[key].cost=prices[key];});
  WEIGHTS=standard;PREMIUM_WEIGHTS=premium;gameEconomyLoadedAt=Date.now();
+ updateStandardPackEconomyUI();
  if(changed&&typeof state==='object'&&state){
-  const key=state.selectedPack in DATA?state.selectedPack:'pokemon';
-  const pack=DATA[key];
-  if($('open1'))$('open1').textContent='✨ MỞ 1 STANDARD PACK · '+money(pack.cost)+' XU';
-  if($('open5'))$('open5').textContent='MỞ 5 STANDARD PACK · '+money(Math.floor(pack.cost*5*.96))+' XU';
-  if($('open10'))$('open10').textContent='MỞ 10 STANDARD PACK · '+money(Math.floor(pack.cost*10*.92))+' XU';
   if(typeof renderPackShop==='function')renderPackShop();
   if(typeof renderExchange==='function')renderExchange();
  }
@@ -2269,7 +2278,7 @@ function attackBoss(){if(busy)return;const raid=selectedBossRaid(),boss=selected
  if(raid.hp<=0){raid.defeated=true;state.bossWins=(state.bossWins||0)+1;state.coins+=boss.reward;gainXP(60);const drop={id:(crypto.randomUUID?crypto.randomUUID():`${Date.now()}-${Math.random()}`),name:boss.card.name,emoji:boss.card.emoji,rarity:'Boss',pack:boss.packName,fav:true,power:boss.card.power,bossCard:true,bossKey:boss.id,favorite:false};state.collection.unshift(drop);message+=` 🏆 BOSS BỊ HẠ! +${money(boss.reward)} xu, +60 XP và thẻ độc quyền ${drop.name} · POWER ${drop.power}! Thẻ được khóa để tránh bán nhầm.`;
  }else if(raid.attempts>=5){message+=' Bạn đã hết 5 lượt hôm nay.';}
  $('raidLog').textContent=message;toast(raid.defeated?'🏆 RAID CLEAR! NHẬN BOSS CARD!':`Raid hit! -${money(damage)} HP`);renderAll();save();}
-function choosePack(key){if(!DATA[key])key='pokemon';state.selectedPack=key;document.querySelectorAll('.pack').forEach(b=>b.classList.toggle('active',b.dataset.pack===key));$('packArt').textContent=DATA[key].icon;$('stageText').textContent=`Đã chọn ${DATA[key].name}`;$('open1').textContent=`✨ MỞ 1 STANDARD PACK · ${money(DATA[key].cost)} XU`;$('open5').textContent=`MỞ 5 STANDARD PACK · ${money(Math.floor(DATA[key].cost*5*.96))} XU`;$('open10').textContent=`MỞ 10 STANDARD PACK · ${money(Math.floor(DATA[key].cost*10*.92))} XU`;$('exchangePack').value=key;renderExchange();save();}
+function choosePack(key){if(!DATA[key])key='pokemon';state.selectedPack=key;document.querySelectorAll('.pack').forEach(b=>b.classList.toggle('active',b.dataset.pack===key));$('packArt').textContent=DATA[key].icon;$('stageText').textContent=`Đã chọn ${DATA[key].name}`;updateStandardPackEconomyUI(key);$('exchangePack').value=key;renderExchange();save();}
 document.querySelectorAll('.pack').forEach(b=>b.addEventListener('click',()=>choosePack(b.dataset.pack)));
 $('fightBtn').addEventListener('click',fightArena);
 $('marketItems').addEventListener('click',e=>{const btn=e.target.closest('[data-buy]');if(btn)buyMarketCard(btn.dataset.buy);});$('packShopGrid').addEventListener('click',e=>{const pick=e.target.closest('[data-shop-select]');if(pick){choosePack(pick.dataset.shopSelect);renderPackShop();$('packShopStatus').textContent=`Đã chọn ${DATA[pick.dataset.shopSelect]?.name||'pack'}. Pack Shop chỉ bán Premium ×1/×5/×10; Standard mở trực tiếp ở khu vực chọn pack.`;return;}const ticket=e.target.closest('[data-shop-ticket]');if(ticket){const key=ticket.dataset.shopTicket;choosePack(key);renderPackShop();openPacks(1,0,true,true);return;}const buy=e.target.closest('[data-shop-open]');if(buy){const key=buy.dataset.shopOpen,count=Math.max(1,Math.min(10,Number(buy.dataset.count)||1)),discount=Number(buy.dataset.discount)||0;choosePack(key);renderPackShop();openPacks(count,discount,true);}});
