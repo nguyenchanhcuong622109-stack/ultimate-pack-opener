@@ -822,6 +822,7 @@ async function validateCustomCardProbabilities(rarity, packRules, excludeId = ''
     select: 'id,rarity,is_published,pack_rules',
     environment: 'eq.' + UPO_ENVIRONMENT,
     is_published: 'eq.true',
+    include_in_pack: 'eq.true',
     limit: '1000'
   });
   for (const rule of packRules) {
