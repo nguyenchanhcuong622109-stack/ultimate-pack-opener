@@ -1002,7 +1002,7 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
 
 <section class="panel section player-services-panel" id="playerServicesPanel" aria-label="Trung tâm quà tặng, mã quà và cửa hàng xu">
   <div class="collectionhead"><h2>🎁 PLAYER SERVICES · TRUNG TÂM TIỆN ÍCH</h2><span class="achievement">GIFT CENTER · REDEEM · COIN SHOP</span></div>
-  <p class="tiny player-services-intro">Quà sự kiện cũ vẫn được giữ lại. Quà server và Redeem Code do Admin phát hành sẽ tải qua tài khoản UPO, theo thời gian kích hoạt và hết hạn.</p>
+  <p class="tiny player-services-intro">Tin tức và quà nhà phát hành công khai cho tất cả mọi người. Nhận quà không cần email/mật khẩu; Redeem Code và ví Online vẫn gắn với hồ sơ UPO.</p>
   <section class="player-account-panel" id="playerAccountPanel">
    <div class="collectionhead"><h3>🔐 UPO ACCOUNT · KẾT NỐI TÀI KHOẢN</h3><span class="achievement" id="playerAuthBadge">CHƯA ĐĂNG NHẬP</span></div>
    <p class="tiny">Bạn có thể xem tin tức và quà công khai không cần tài khoản. Khi nhận quà, UPO tự tạo hồ sơ khách tạm thời; không cần email hoặc mật khẩu.</p>
@@ -2000,10 +2000,12 @@ async function playerSignup(){
  finally{$('playerSignupButton').disabled=false;}
 }
 async function playerLogout(){
- const session=readPlayerSession();
+ const session=readPlayerSession(),wasGuest=!!(session?.is_guest||session?.user?.is_anonymous);
  try{if(session?.access_token)await fetch('/api/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+session.access_token},cache:'no-store'});}catch{}
- clearPlayerSession();renderPlayerAccount();renderServerGiftList([]);
- $('playerAccountStatus').textContent='Đã đăng xuất. Tiến trình local của bạn vẫn được giữ nguyên.';
+ clearPlayerSession();renderPlayerAccount();await loadServerGifts();
+ $('playerAccountStatus').textContent=wasGuest
+  ?'Đã kết thúc phiên khách. Phần thưởng đã đồng bộ vào save trên trình duyệt này; hồ sơ Online khách không thể khôi phục nếu xóa dữ liệu trình duyệt.'
+  :'Đã đăng xuất. Tiến trình local của bạn vẫn được giữ nguyên.';
 }
 let playerSyncInterval=null;
 function setupPlayerAccount(){
