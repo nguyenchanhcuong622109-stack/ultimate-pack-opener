@@ -1550,11 +1550,9 @@ const server = http.createServer(async (req, res) => {
       if (!item) throw Object.assign(new Error('Không thể lưu thẻ; dữ liệu có thể vừa được thay đổi.'), { status: 409 });
       let updatedOwned = 0;
       if (body.update_owned === true) {
-        const packKey = packKeys[0] || 'custom';
-        const packNames = { pokemon:'POKÉMON', football:'FOOTBALL', meme:'MEME', basketball:'BASKETBALL', anime_heroes:'ANIME HEROES', supercar:'SUPERCAR', custom:'CUSTOM' };
         const cardData = {
-          cardId: item.card_id, name, emoji, rarity, pack: packNames[packKey] || 'CUSTOM',
-          packKey, power, basePower: power, description, isCustom: true, customRevision: item.revision
+          cardId: item.card_id, name, emoji, rarity,
+          power, basePower: power, description, isCustom: true, customRevision: item.revision
         };
         const result = await supabaseRestRequest('rpc/upo_update_custom_card_instances', {}, {
           method: 'POST', body: { p_card_id: item.card_id, p_card_data: cardData, p_rarity: rarity, p_power: power }
