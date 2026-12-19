@@ -1151,6 +1151,76 @@ const server = http.createServer(async (req, res) => {
     try {
       const user = await authenticatedSupabaseUser(req);
 
+      // Server-owned reward cards are imported from immutable reward receipts only.
+      // Client-provided collection snapshots are never accepted as inventory evidence.
+      if (req.method === 'POST' && url.pathname === '/api/online/inventory/sync-rewards') {
+        if (rateLimited(req, 'online-inventory-sync', 10, 60_000, user.id)) {
+          return json(res, 429, { error: 'Bạn đồng bộ kho thẻ quá nhanh. Hãy thử lại sau.' });
+        }
+        const receipts = await supabaseRestRequest('player_reward_receipts', {
+          select: 'id,source_type,source_id,card_data,claimed_at',
+          player_id: 'eq.' + user.id,
+          order: 'claimed_at.asc',
+          limit: '1000'
+        });
+        const rows = [];
+        for (const receipt of (receipts || [])) {
+          const card = receipt && receipt.card_data;
+          if (!card || typeof card !== 'object' || Array.isArray(card)) continue;
+          const cardId = cleanText(card.cardId || card.card_id, 100);
+          const packKey = cleanText(card.packKey || card.pack_key, 40);
+          const rarity = cleanText(card.rarity, 24);
+          const variant = ['Normal','Foil','Holographic','Animated'].includes(card.variant) ? card.variant : 'Normal';
+          const power = Number(card.power ?? card.basePower ?? card.base_power);
+          const starLevel = Number(card.starLevel ?? card.star_level ?? 1);
+          const obtainedVia = receipt.source_type === 'server_gift' ? 'gift' :
+            (receipt.source_type === 'redeem_code' ? 'redeem' : '');
+          if (!obtainedVia || !/^[A-Z]{3}-[0-9]{3}$/.test(cardId) ||
+              !/^(pokemon|football|meme|basketball|anime_heroes|supercar)$/.test(packKey) ||
+              !RARITIES.includes(rarity) || !Number.isInteger(power) || power < 0 || power > 600 ||
+              !Number.isInteger(starLevel) || starLevel < 1 || starLevel > 10) continue;
+          rows.push({
+            user_id: user.id,
+            card_id: cardId,
+            pack_key: packKey,
+            rarity,
+            variant,
+            base_power: Math.max(0, Math.min(600, Math.floor(Number(card.basePower ?? card.base_power ?? power) || 0))),
+            power,
+            star_level: starLevel,
+            obtained_via: obtainedVia,
+            source_reference: obtainedVia + ':' + String(receipt.source_id),
+            acquired_at: receipt.claimed_at || new Date().toISOString(),
+            updated_at: new Date().toISOString()
+          });
+        }
+        if (rows.length) {
+          await supabaseRestRequest('upo_online_cards', { on_conflict: 'user_id,obtained_via,source_reference' }, {
+            method: 'POST',
+            prefer: 'resolution=merge-duplicates,return=minimal',
+            body: rows
+          });
+        }
+        const totals = await supabaseRestRequest('upo_online_cards', {
+          select: 'power',
+          user_id: 'eq.' + user.id,
+          limit: '10000'
+        });
+        const totalPower = (totals || []).reduce((sum, item) => sum + Math.max(0, Number(item.power) || 0), 0);
+        return json(res, 200, { ok: true, imported_receipts: rows.length, card_count: (totals || []).length, total_power: totalPower,
+          note: 'Chỉ gồm thẻ quà/redeem có biên nhận server; pack mở offline chưa được tính.' });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/online/inventory') {
+        const cards = await supabaseRestRequest('upo_online_cards', {
+          select: 'card_instance_id,card_id,pack_key,rarity,variant,base_power,power,star_level,obtained_via,acquired_at',
+          user_id: 'eq.' + user.id,
+          order: 'acquired_at.desc',
+          limit: '1000'
+        });
+        return json(res, 200, { ok: true, items: cards || [] });
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/online/profile') {
         const rows = await supabaseRestRequest('upo_online_profiles', {
           select: 'user_id,display_name,avatar,frame,equipped_title,total_power,card_count,is_public,updated_at',
@@ -1172,8 +1242,14 @@ const server = http.createServer(async (req, res) => {
         const avatar = cleanText(body.avatar, 8, '👑');
         const frame = ['classic', 'gold', 'aurora', 'dongson'].includes(body.frame) ? body.frame : 'classic';
         const equippedTitle = cleanText(body.equipped_title, 40, 'TÂN BINH');
-        const totalPower = Math.max(0, Math.min(100000000, Math.floor(Number(body.total_power) || 0)));
-        const cardCount = Math.max(0, Math.min(100000, Math.floor(Number(body.card_count) || 0)));
+        // POWER/card_count are calculated from protected server inventory; ignore client snapshots.
+        const ownedCards = await supabaseRestRequest('upo_online_cards', {
+          select: 'power',
+          user_id: 'eq.' + user.id,
+          limit: '10000'
+        });
+        const totalPower = (ownedCards || []).reduce((sum, card) => sum + Math.max(0, Number(card.power) || 0), 0);
+        const cardCount = (ownedCards || []).length;
         const isPublic = body.is_public === true;
         const saved = await supabaseRestRequest('upo_online_profiles', { on_conflict: 'user_id' }, {
           method: 'POST',
@@ -1207,7 +1283,7 @@ const server = http.createServer(async (req, res) => {
         }
         if (!leaderboard && search) query.display_name = 'ilike.*' + search + '*';
         const rows = await supabaseRestRequest('upo_online_profiles', query);
-        return json(res, 200, { ok: true, items: rows || [], mode: leaderboard ? 'reported_power' : 'directory' });
+        return json(res, 200, { ok: true, items: rows || [], mode: leaderboard ? 'verified_reward_power' : 'directory' });
       }
 
       return json(res, 404, { error: 'Không tìm thấy API Online này.' });
