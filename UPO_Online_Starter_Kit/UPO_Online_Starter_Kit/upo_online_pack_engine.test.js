@@ -96,6 +96,34 @@ test('catalog has pack-local Limited cards and six-tier card finishes', () => {
   assert.equal(result.items[0].power, 600);
 });
 
+test('uses Admin-controlled Online economy prices, Premium multiplier and drop weights', () => {
+  const engine = createPackEngine({ databasePath, randomInt: (min) => min });
+  const economy = {
+    pack_prices: { pokemon: 222, football: 150, meme: 75, basketball: 125, anime_heroes: 188, supercar: 188 },
+    premium_multiplier: 3,
+    premium_discount_5: 0.10,
+    premium_discount_10: 0.20,
+    standard_weights: {
+      Common: 0, Uncommon: 0, Rare: 0, Epic: 0, Legendary: 0,
+      Mythic: 100, Divine: 0, Secret: 0, Celestival: 0, Transcendent: 0, Limited: 0
+    },
+    premium_weights: {
+      Common: 0, Uncommon: 0, Rare: 0, Epic: 0, Legendary: 0,
+      Mythic: 100, Divine: 0, Secret: 0, Celestival: 0, Transcendent: 0, Limited: 0
+    }
+  };
+  const standard = engine.open({ packKey: 'pokemon', premium: false, packCount: 1, economy });
+  const premium1 = engine.open({ packKey: 'pokemon', premium: true, packCount: 1, economy });
+  const premium5 = engine.open({ packKey: 'pokemon', premium: true, packCount: 5, economy });
+  const premium10 = engine.open({ packKey: 'pokemon', premium: true, packCount: 10, economy });
+  assert.equal(standard.coinsCost, 222);
+  assert.equal(premium1.coinsCost, 666);
+  assert.equal(premium5.coinsCost, 2997);
+  assert.equal(premium10.coinsCost, 5328);
+  assert.ok(standard.items.every((card) => card.rarity === 'Mythic'));
+  assert.ok(premium1.items.every((card) => card.rarity === 'Mythic'));
+});
+
 test('rejects unsupported pack counts and unknown pack names', () => {
   const engine = createPackEngine({ databasePath, randomInt: (min) => min });
   assert.throws(() => engine.open({ packKey: 'pokemon', packCount: 3 }), /×1, ×5 and ×10/);
