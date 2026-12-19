@@ -387,6 +387,17 @@ const SUPABASE_URL = String(process.env.SUPABASE_URL || '').trim().replace(/\/+$
 const SUPABASE_PUBLISHABLE_KEY = String(process.env.SUPABASE_PUBLISHABLE_KEY || '').trim();
 const SUPABASE_SECRET_KEY = String(process.env.SUPABASE_SECRET_KEY || '').trim();
 const PUBLIC_APP_URL = String(process.env.PUBLIC_APP_URL || '').trim();
+const UPO_ENVIRONMENT = String(process.env.UPO_ENVIRONMENT || 'production').trim().toLowerCase() === 'preview' ? 'preview' : 'production';
+const ECONOMY_PACK_KEYS = ['pokemon','football','meme','basketball','anime_heroes','supercar'];
+const ECONOMY_RARITIES = ['Common','Uncommon','Rare','Epic','Legendary','Mythic','Divine','Secret','Celestival','Transcendent','Limited'];
+const DEFAULT_ECONOMY = {
+  pack_prices: { pokemon:100, football:150, meme:75, basketball:125, anime_heroes:188, supercar:188 },
+  premium_multiplier: 2,
+  premium_discount_5: 0.04,
+  premium_discount_10: 0.08,
+  standard_weights: { Common:35, Uncommon:23, Rare:20, Epic:12, Legendary:6, Mythic:2.5, Divine:0.9, Secret:0.45, Celestival:0.12, Transcendent:0.025, Limited:0.005 },
+  premium_weights: { Common:34, Uncommon:24, Rare:18.5, Epic:11.5, Legendary:7, Mythic:3, Divine:1.2, Secret:0.55, Celestival:0.18, Transcendent:0.05, Limited:0.02 }
+};
 
 function isSupabaseConfigured() {
   try {
@@ -593,6 +604,76 @@ function adminDate(value, fallback, fieldName) {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) throw Object.assign(new Error('Ngày ' + fieldName + ' không hợp lệ.'), { status: 400 });
   return date.toISOString();
+}
+
+ 
+async function loadEconomySettings(environment = UPO_ENVIRONMENT) {
+  const rows = await supabaseRestRequest('upo_economy_settings', {
+    select: 'environment,revision,pack_prices,premium_multiplier,premium_discount_5,premium_discount_10,standard_weights,premium_weights,updated_at',
+    environment: 'eq.' + environment,
+    limit: '1'
+  });
+  const row = Array.isArray(rows) ? rows[0] : null;
+  if (!row) throw Object.assign(new Error('Chưa cài cấu hình nền kinh tế UPO. Hãy áp dụng migration upo_admin_events_economy_v1.sql.'), { status: 503 });
+  return {
+    environment: row.environment,
+    revision: Number(row.revision) || 1,
+    pack_prices: row.pack_prices,
+    premium_multiplier: Number(row.premium_multiplier),
+    premium_discount_5: Number(row.premium_discount_5),
+    premium_discount_10: Number(row.premium_discount_10),
+    standard_weights: row.standard_weights,
+    premium_weights: row.premium_weights,
+    updated_at: row.updated_at || null
+  };
+}
+
+function validateEconomySettings(input) {
+  const source = input && typeof input === 'object' ? input : {};
+  const packPrices = {};
+  for (const key of ECONOMY_PACK_KEYS) {
+    const value = Number(source.pack_prices && source.pack_prices[key]);
+    if (!Number.isSafeInteger(value) || value < 1 || value > 1000000000) {
+      throw Object.assign(new Error('Giá từng pack phải là số nguyên từ 1 đến 1.000.000.000 Coins.'), { status: 400 });
+    }
+    packPrices[key] = value;
+  }
+  const multiplier = Number(source.premium_multiplier);
+  const discount5 = Number(source.premium_discount_5);
+  const discount10 = Number(source.premium_discount_10);
+  if (!Number.isFinite(multiplier) || multiplier < 1 || multiplier > 5 ||
+      !Number.isFinite(discount5) || discount5 < 0 || discount5 > 0.5 ||
+      !Number.isFinite(discount10) || discount10 < 0 || discount10 > 0.5) {
+    throw Object.assign(new Error('Hệ số Premium phải từ 1–5; giảm giá x5/x10 từ 0–50%.'), { status: 400 });
+  }
+  function validateWeights(value, label) {
+    const weights = {};
+    let total = 0;
+    for (const rarity of ECONOMY_RARITIES) {
+      const weight = Number(value && value[rarity]);
+      if (!Number.isFinite(weight) || weight < 0 || weight > 100) {
+        throw Object.assign(new Error(label + ': mỗi tỷ lệ độ hiếm phải từ 0 đến 100%.'), { status: 400 });
+      }
+      weights[rarity] = weight;
+      total += weight;
+    }
+    if (Math.abs(total - 100) > 0.01) {
+      throw Object.assign(new Error(label + ': tổng 11 tỷ lệ phải bằng 100% (hiện tại ' + total.toFixed(3) + '%).'), { status: 400 });
+    }
+    if (['Legendary','Mythic','Divine','Secret','Celestival','Transcendent','Limited'].reduce((sum,key)=>sum+weights[key],0) <= 0 ||
+        ['Mythic','Divine','Secret','Celestival','Transcendent','Limited'].reduce((sum,key)=>sum+weights[key],0) <= 0) {
+      throw Object.assign(new Error(label + ': phải còn xác suất cho các mốc bảo đảm Legendary và Mythic.'), { status: 400 });
+    }
+    return weights;
+  }
+  return {
+    pack_prices: packPrices,
+    premium_multiplier: multiplier,
+    premium_discount_5: discount5,
+    premium_discount_10: discount10,
+    standard_weights: validateWeights(source.standard_weights, 'Standard'),
+    premium_weights: validateWeights(source.premium_weights, 'Premium')
+  };
 }
 
 async function adminJson(req, res, handler) {
@@ -1249,11 +1330,2134 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+
+  if (req.method === 'GET' && url.pathname === '/api/admin/events') {
+    return adminJson(req, res, async () => {
+      const items = await supabaseRestRequest('upo_server_events', {
+        select: 'id,environment,title,body,event_type,theme_key,banner_emoji,rewards,starts_at,ends_at,is_published,created_at,updated_at',
+        environment: 'eq.' + UPO_ENVIRONMENT,
+        order: 'starts_at.desc',
+        limit: '100'
+      });
+      return json(res, 200, { ok: true, environment: UPO_ENVIRONMENT, items: items || [] });
+    });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/admin/events') {
+    return adminJson(req, res, async (user) => {
+      const body = await readBody(req);
+      const title = cleanText(body.title, 100);
+      const message = cleanText(body.body, 2000);
+      const startsAt = adminDate(body.starts_at, null, 'bắt đầu');
+      const endsAt = adminDate(body.ends_at, null, 'kết thúc');
+      if (!title || !startsAt || !endsAt || new Date(endsAt) <= new Date(startsAt)) {
+        return json(res, 400, { error: 'Sự kiện cần có tên, giờ bắt đầu và giờ kết thúc hợp lệ.' });
+      }
+      const rewards = adminRewards(body.rewards, body.card_id || '');
+      const eventType = cleanText(body.event_type, 40, 'general').toLowerCase().replace(/[^a-z0-9_-]/g, '');
+      const themeKey = cleanText(body.theme_key, 40, 'general').toLowerCase().replace(/[^a-z0-9_-]/g, '');
+      const bannerEmoji = cleanText(body.banner_emoji, 12, '🎉');
+      const rows = await supabaseRestRequest('upo_server_events', {}, {
+        method: 'POST', prefer: 'return=representation',
+        body: {
+          environment: UPO_ENVIRONMENT, title, body: message, event_type: eventType || 'general',
+          theme_key: themeKey || 'general', banner_emoji: bannerEmoji, rewards,
+          starts_at: startsAt, ends_at: endsAt, is_published: body.publish === true,
+          created_by: user.id
+        }
+      });
+      const item = Array.isArray(rows) ? rows[0] : rows;
+      await adminAudit(user.id, 'event.create', 'server_event', item && item.id, {
+        title, environment: UPO_ENVIRONMENT, starts_at: startsAt, ends_at: endsAt,
+        published: body.publish === true, rewards
+      });
+      return json(res, 201, { ok: true, item });
+    });
+  }
+
+  const adminEventItemMatch = url.pathname.match(new RegExp('^/api/admin/events/([0-9a-f-]{36})
+    return adminJson(req, res, async () => {
+      const items = await supabaseRestRequest('admin_audit_logs', { select: 'id,admin_id,action,target_type,target_id,details,created_at', order: 'created_at.desc', limit: '100' });
+      return json(res, 200, { ok: true, items: items || [] });
+    });
+  }
+
+
+  // UPO Server Events V1 — isolated by Preview/Production environment.
+  if (req.method === 'GET' && url.pathname === '/api/player/events') {
+    try {
+      const user = await authenticatedSupabaseUser(req);
+      const [rows, claims] = await Promise.all([
+        supabaseRestRequest('upo_server_events', {
+          select: 'id,title,body,event_type,theme_key,banner_emoji,rewards,starts_at,ends_at,is_published,created_at',
+          environment: 'eq.' + UPO_ENVIRONMENT,
+          is_published: 'eq.true',
+          order: 'starts_at.desc',
+          limit: '100'
+        }),
+        supabaseRestRequest('upo_server_event_claims', {
+          select: 'event_id',
+          player_id: 'eq.' + user.id,
+          limit: '1000'
+        })
+      ]);
+      const claimed = new Set((claims || []).map(row => row.event_id));
+      return json(res, 200, {
+        ok: true,
+        environment: UPO_ENVIRONMENT,
+        server_time: new Date().toISOString(),
+        items: (rows || []).map(row => ({ ...row, claimed: claimed.has(row.id) }))
+      });
+    } catch (error) {
+      return json(res, error.status || 500, { error: error.message || 'Không thể tải sự kiện UPO.' });
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/player/events/claim') {
+    try {
+      const user = await authenticatedSupabaseUser(req);
+      if (rateLimited(req, 'player-event-claim', 20, 60_000, user.id)) {
+        return json(res, 429, { error: 'Bạn nhận thưởng sự kiện quá nhanh. Hãy thử lại sau.' });
+      }
+      const body = await readBody(req);
+      const eventId = String(body.event_id || '').trim();
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(eventId)) {
+        return json(res, 400, { error: 'Mã sự kiện không hợp lệ.' });
+      }
+      const claim = await supabaseRestRequest('rpc/claim_server_event_v1', {}, {
+        method: 'POST',
+        body: { p_user_id: user.id, p_event_id: eventId, p_environment: UPO_ENVIRONMENT }
+      });
+      if (!claim || claim.ok !== true) {
+        const code = claim && claim.error || 'event_unavailable';
+        const messages = {
+          already_claimed: 'Tài khoản này đã nhận thưởng sự kiện rồi.',
+          event_unavailable: 'Sự kiện chưa mở, đã kết thúc hoặc không còn khả dụng.'
+        };
+        return json(res, 409, { ok: false, code, error: messages[code] || 'Không thể nhận thưởng sự kiện.' });
+      }
+      return json(res, 200, { ok: true, claim });
+    } catch (error) {
+      return json(res, error.status || 500, { error: error.message || 'Không thể nhận thưởng sự kiện.' });
+    }
+  }
+
+  // UPO Online Directory V1. Isolated from Admin and existing gameplay APIs.
+  if (url.pathname.startsWith('/api/online/')) {
+    try {
+      const user = await authenticatedSupabaseUser(req);
+
+      // Server-authoritative pack opening. The client sends only a pack choice and idempotency key;
+      // card selection, rarity, variant, POWER, price, pity and wallet changes are server controlled.
+      if (req.method === 'GET' && url.pathname === '/api/online/pack-state') {
+        if (!ONLINE_PACK_ENGINE) {
+          return json(res, 503, { error: 'Catalog mở pack Online chưa sẵn sàng trên máy chủ.' });
+        }
+        try {
+          const [states, wallets] = await Promise.all([
+            supabaseRestRequest('upo_online_pack_state', {
+              select: 'pity_legendary,pity_mythic,updated_at',
+              user_id: 'eq.' + user.id,
+              limit: '1'
+            }),
+            supabaseRestRequest('wallets', {
+              select: 'coins,diamonds,premium_tickets,updated_at',
+              player_id: 'eq.' + user.id,
+              limit: '1'
+            })
+          ]);
+          const state = (states || [])[0] || { pity_legendary: 0, pity_mythic: 0 };
+          const wallet = (wallets || [])[0] || null;
+          return json(res, 200, {
+            ok: true,
+            pity: {
+              legendary: Math.max(0, Math.min(19, Number(state.pity_legendary) || 0)),
+              mythic: Math.max(0, Math.min(99, Number(state.pity_mythic) || 0)),
+              updated_at: state.updated_at || null
+            },
+            wallet: wallet ? {
+              coins: Math.max(0, Number(wallet.coins) || 0),
+              diamonds: Math.max(0, Number(wallet.diamonds) || 0),
+              premium_tickets: Math.max(0, Number(wallet.premium_tickets) || 0),
+              updated_at: wallet.updated_at || null
+            } : { coins: 0, diamonds: 0, premium_tickets: 0, updated_at: null },
+            packs: ONLINE_PACK_ENGINE.packs,
+            economy: await loadEconomySettings(),
+            cards_per_pack: 10,
+            mode: 'server_authoritative'
+          });
+        } catch (error) {
+          if (/upo_online_pack_state|schema cache|relation .* does not exist/i.test(String(error.message || ''))) {
+            return json(res, 503, { error: 'Chưa cài upo_online_pack_opening_v1.sql sau migration kho Online. Ví local vẫn được giữ nguyên.' });
+          }
+          throw error;
+        }
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/online/open-packs') {
+        if (rateLimited(req, 'online-pack-opening', 12, 60_000, user.id)) {
+          return json(res, 429, { error: 'Bạn mở pack Online quá nhanh. Hãy thử lại sau.' });
+        }
+        if (!ONLINE_PACK_ENGINE) {
+          return json(res, 503, { error: 'Catalog mở pack Online chưa sẵn sàng trên máy chủ.' });
+        }
+        const body = await readBody(req);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return json(res, 400, { error: 'Dữ liệu mở pack Online không hợp lệ.' });
+        }
+        const packKey = String(body.pack_key || '');
+        const premium = body.premium === true;
+        const packCount = Number(body.pack_count);
+        const usePremiumTicket = body.use_premium_ticket === true;
+        const idempotencyKey = String(body.idempotency_key || '').trim();
+        const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+        if (!uuidPattern.test(idempotencyKey)) {
+          return json(res, 400, { error: 'Thiếu mã giao dịch mở pack hợp lệ. Hãy gửi idempotency_key dạng UUID.' });
+        }
+        if (!['pokemon','football','meme','basketball','anime_heroes','supercar'].includes(packKey) ||
+            !Number.isInteger(packCount) || ![1,5,10].includes(packCount)) {
+          return json(res, 400, { error: 'Chỉ hỗ trợ 6 pack hiện có và số lượng ×1, ×5 hoặc ×10.' });
+        }
+        if (usePremiumTicket && (!premium || packCount !== 1)) {
+          return json(res, 400, { error: 'Vé Premium chỉ dùng cho một Premium Pack ×1.' });
+        }
+
+        const messages = {
+          insufficient_coins: 'Ví Online không đủ Coins để mở pack này.',
+          insufficient_premium_tickets: 'Ví Online không có đủ Premium Ticket.',
+          economy_settings_unavailable: 'Cấu hình nền kinh tế máy chủ chưa sẵn sàng.',
+          economy_settings_changed: 'Giá hoặc tỷ lệ vừa được Admin cập nhật. Hệ thống đang tính lại lượt mở.' ,
+          idempotency_conflict: 'Mã giao dịch đã được dùng cho một yêu cầu mở pack khác.',
+          invalid_pack_request: 'Yêu cầu mở pack không hợp lệ.',
+          invalid_ticket_request: 'Vé Premium chỉ dùng cho Premium Pack ×1.',
+          invalid_card_results: 'Catalog thẻ máy chủ không hợp lệ; chưa trừ ví.',
+          invalid_card_count: 'Số thẻ trả về không khớp số pack; chưa trừ ví.'
+        };
+
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          try {
+            const states = await supabaseRestRequest('upo_online_pack_state', {
+              select: 'pity_legendary,pity_mythic',
+              user_id: 'eq.' + user.id,
+              limit: '1'
+            });
+            const state = (states || [])[0] || { pity_legendary: 0, pity_mythic: 0 };
+            const pityLegendary = Math.max(0, Math.min(19, Number(state.pity_legendary) || 0));
+            const pityMythic = Math.max(0, Math.min(99, Number(state.pity_mythic) || 0));
+            const economy = await loadEconomySettings();
+            const opening = ONLINE_PACK_ENGINE.open({
+              economy,
+              packKey,
+              premium,
+              packCount,
+              usePremiumTicket,
+              pityLegendary,
+              pityMythic
+            });
+            const cards = opening.items.map((card) => ({
+              card_instance_id: card.id,
+              card_id: card.cardId,
+              pack_key: card.packKey,
+              rarity: card.rarity,
+              variant: card.variant,
+              base_power: card.basePower,
+              power: card.power,
+              star_level: 1,
+              obtained_via: 'pack',
+              economy_environment: UPO_ENVIRONMENT,
+              economy_revision: economy.revision,
+              card_data: card
+            }));
+            const result = await supabaseRestRequest('rpc/upo_online_open_packs', {}, {
+              method: 'POST',
+              body: {
+                p_user_id: user.id,
+                p_idempotency_key: idempotencyKey,
+                p_pack_key: packKey,
+                p_is_premium: premium,
+                p_pack_count: packCount,
+                p_use_premium_ticket: usePremiumTicket,
+                p_expected_pity_legendary: pityLegendary,
+                p_expected_pity_mythic: pityMythic,
+                p_pity_legendary_after: opening.pityAfter.legendary,
+                p_pity_mythic_after: opening.pityAfter.mythic,
+                p_cards: cards
+              }
+            });
+            if (result && result.ok === false && ['pity_state_changed','economy_settings_changed'].includes(result.error)) {
+              continue;
+            }
+            if (!result || result.ok !== true) {
+              const code = result && result.error || 'pack_open_failed';
+              const status = ['insufficient_coins','insufficient_premium_tickets','idempotency_conflict'].includes(code) ? 409 : 400;
+              return json(res, status, {
+                error: messages[code] || 'Máy chủ chưa thể mở pack Online lúc này.',
+                code,
+                coins_required: result && result.coins_required
+              });
+            }
+            return json(res, 200, result);
+          } catch (error) {
+            if (error.code === 'SUPABASE_DATA_API' &&
+                /upo_online_open_packs|upo_online_pack_state|upo_online_cards|schema cache|function/i.test(String(error.message || ''))) {
+              return json(res, 503, { error: 'Chưa cài upo_online_pack_opening_v1.sql sau migration kho Online. Chưa có giao dịch nào được xác nhận.' });
+            }
+            throw error;
+          }
+        }
+        return json(res, 409, { error: 'Trạng thái Pity vừa thay đổi do một lượt mở khác. Hãy thử lại bằng một giao dịch mới.', code: 'pity_state_changed' });
+      }
+
+      // Read-only view of the existing server wallet. This is diagnostic/sync groundwork;
+      // it deliberately does not overwrite the browser save or transfer local balances.
+      if (req.method === 'GET' && url.pathname === '/api/online/wallet') {
+        const wallets = await supabaseRestRequest('wallets', {
+          select: 'coins,diamonds,premium_tickets,updated_at',
+          player_id: 'eq.' + user.id,
+          limit: '1'
+        });
+        const wallet = (wallets || [])[0] || null;
+        return json(res, 200, {
+          ok: true,
+          wallet: wallet ? {
+            coins: Math.max(0, Number(wallet.coins) || 0),
+            diamonds: Math.max(0, Number(wallet.diamonds) || 0),
+            premium_tickets: Math.max(0, Number(wallet.premium_tickets) || 0),
+            updated_at: wallet.updated_at || null
+          } : null,
+          mode: 'read_only',
+          note: 'Ví server hiện có; chưa tự động ghi đè ví trong save trình duyệt.'
+        });
+      }
+
+      // Server-owned reward cards are imported from immutable reward receipts only.
+      // Client-provided collection snapshots are never accepted as inventory evidence.
+      if (req.method === 'POST' && url.pathname === '/api/online/inventory/sync-rewards') {
+        if (rateLimited(req, 'online-inventory-sync', 10, 60_000, user.id)) {
+          return json(res, 429, { error: 'Bạn đồng bộ kho thẻ quá nhanh. Hãy thử lại sau.' });
+        }
+        const receipts = await supabaseRestRequest('player_reward_receipts', {
+          select: 'id,source_type,source_id,card_data,claimed_at',
+          player_id: 'eq.' + user.id,
+          order: 'claimed_at.asc',
+          limit: '1000'
+        });
+        const rows = [];
+        for (const receipt of (receipts || [])) {
+          const card = receipt && receipt.card_data;
+          if (!card || typeof card !== 'object' || Array.isArray(card)) continue;
+          const cardId = cleanText(card.cardId || card.card_id, 100);
+          const packKey = cleanText(card.packKey || card.pack_key, 40);
+          const rarity = cleanText(card.rarity, 24);
+          const variant = ['Normal','Foil','Holographic','Animated','Aurora','Glitch'].includes(card.variant) ? card.variant : 'Normal';
+          const power = Number(card.power ?? card.basePower ?? card.base_power);
+          const starLevel = Number(card.starLevel ?? card.star_level ?? 1);
+          const obtainedVia = receipt.source_type === 'server_gift' ? 'gift' :
+            (receipt.source_type === 'redeem_code' ? 'redeem' : '');
+          if (!obtainedVia || !/^[A-Z]{3}-[0-9]{3}$/.test(cardId) ||
+              !/^(pokemon|football|meme|basketball|anime_heroes|supercar)$/.test(packKey) ||
+              !RARITIES.includes(rarity) || !Number.isInteger(power) || power < 0 || power > 600 ||
+              !Number.isInteger(starLevel) || starLevel < 1 || starLevel > 10) continue;
+          rows.push({
+            user_id: user.id,
+            card_id: cardId,
+            pack_key: packKey,
+            rarity,
+            variant,
+            base_power: Math.max(0, Math.min(600, Math.floor(Number(card.basePower ?? card.base_power ?? power) || 0))),
+            power,
+            star_level: starLevel,
+            obtained_via: obtainedVia,
+            source_reference: obtainedVia + ':' + String(receipt.source_id),
+            acquired_at: receipt.claimed_at || new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            card_data: card
+          });
+        }
+        if (rows.length) {
+          await supabaseRestRequest('upo_online_cards', { on_conflict: 'user_id,obtained_via,source_reference' }, {
+            method: 'POST',
+            prefer: 'resolution=merge-duplicates,return=minimal',
+            body: rows
+          });
+        }
+        const profileRows = await supabaseRestRequest('upo_online_profiles', {
+          select: 'verified_card_count,verified_total_power,verified_inventory_updated_at',
+          user_id: 'eq.' + user.id,
+          limit: '1'
+        });
+        const verified = (profileRows || [])[0] || {
+          verified_card_count: 0, verified_total_power: 0, verified_inventory_updated_at: null
+        };
+        return json(res, 200, { ok: true, imported_receipts: rows.length,
+          card_count: Number(verified.verified_card_count) || 0,
+          total_power: Number(verified.verified_total_power) || 0,
+          verified_inventory_updated_at: verified.verified_inventory_updated_at || null,
+          note: 'Chỉ gồm thẻ quà/redeem và pack Online đã ghi nhận ở máy chủ; pack offline chưa được tính.' });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/online/inventory') {
+        const cards = await supabaseRestRequest('upo_online_cards', {
+          select: 'card_instance_id,card_id,pack_key,rarity,variant,base_power,power,star_level,obtained_via,acquired_at,card_data',
+          user_id: 'eq.' + user.id,
+          order: 'acquired_at.desc',
+          limit: '1000'
+        });
+        return json(res, 200, { ok: true, items: cards || [] });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/online/evolve') {
+        if (rateLimited(req, 'online-evolution', 12, 60_000, user.id)) {
+          return json(res, 429, { error: 'Bạn tiến hóa thẻ Online quá nhanh. Hãy thử lại sau.' });
+        }
+        const body = await readBody(req);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return json(res, 400, { error: 'Dữ liệu tiến hóa không hợp lệ.' });
+        }
+        const cardInstanceId = String(body.card_instance_id || '').trim();
+        const idempotencyKey = String(body.idempotency_key || '').trim();
+        const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+        if (!uuidPattern.test(cardInstanceId)) {
+          return json(res, 400, { error: 'ID thẻ Online không hợp lệ.' });
+        }
+        if (!uuidPattern.test(idempotencyKey)) {
+          return json(res, 400, { error: 'Thiếu mã giao dịch chống trừ xu lặp. Hãy tạo idempotency_key dạng UUID.' });
+        }
+        let result;
+        try {
+          result = await supabaseRestRequest('rpc/upo_online_evolve_card', {}, {
+            method: 'POST',
+            body: {
+              p_user_id: user.id,
+              p_idempotency_key: idempotencyKey,
+              p_card_instance_id: cardInstanceId
+            }
+          });
+        } catch (error) {
+          if (error.code === 'SUPABASE_DATA_API' && /upo_online_evolve_card|schema cache|function/i.test(String(error.message || ''))) {
+            return json(res, 503, { error: 'Chưa cài upo_online_evolution_v1.sql trong Supabase. Hãy cài migration sau upo_online_inventory_v1.sql.' });
+          }
+          throw error;
+        }
+        if (!result || result.ok !== true) {
+          const code = result && result.error;
+          const status = code === 'card_not_found' ? 404 :
+            (['insufficient_duplicates','insufficient_coins','max_evolution','idempotency_conflict','card_locked'].includes(code) ? 409 : 400);
+          const messages = {
+            card_not_found:'Không tìm thấy thẻ Online trong kho của tài khoản này.',
+            card_locked:'Hãy mở khóa thẻ trước khi tiến hóa.',
+            boss_not_evolvable:'Thẻ Boss không thể tiến hóa.',
+            max_evolution:'Thẻ đã đạt cấp tiến hóa tối đa 10★.',
+            unsupported_rarity:'Độ hiếm của thẻ chưa hỗ trợ tiến hóa.',
+            insufficient_duplicates:'Chưa đủ thẻ trùng cùng Card ID và độ hiếm.',
+            insufficient_coins:'Ví Online không đủ Coins để tiến hóa.',
+            idempotency_conflict:'Mã giao dịch đã được dùng cho một yêu cầu khác.'
+          };
+          return json(res, status, {
+            error: messages[code] || 'Máy chủ chưa thể tiến hóa thẻ Online lúc này.',
+            code: code || 'evolution_failed',
+            required: result && result.required,
+            available: result && result.available,
+            coins_required: result && result.coins_required
+          });
+        }
+        return json(res, 200, result);
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/online/profile') {
+        const rows = await supabaseRestRequest('upo_online_profiles', {
+          select: 'user_id,display_name,avatar,frame,equipped_title,total_power,card_count,is_public,updated_at',
+          user_id: 'eq.' + user.id,
+          limit: '1'
+        });
+        return json(res, 200, { ok: true, profile: (rows || [])[0] || null });
+      }
+
+      if (req.method === 'PUT' && url.pathname === '/api/online/profile') {
+        if (rateLimited(req, 'online-profile-save', 20, 60_000, user.id)) {
+          return json(res, 429, { error: 'Bạn cập nhật hồ sơ quá nhanh. Hãy thử lại sau.' });
+        }
+        const body = await readBody(req);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return json(res, 400, { error: 'Dữ liệu hồ sơ không hợp lệ.' });
+        }
+        const displayName = cleanText(body.display_name, 22, 'UPO PLAYER');
+        const avatar = cleanText(body.avatar, 8, '👑');
+        const frame = ['classic', 'gold', 'aurora', 'dongson'].includes(body.frame) ? body.frame : 'classic';
+        const equippedTitle = cleanText(body.equipped_title, 40, 'TÂN BINH');
+        // POWER/card_count are maintained only by the protected inventory trigger.
+        // Never accept browser-supplied totals or overwrite server-calculated aggregates here.
+        const isPublic = body.is_public === true;
+        const saved = await supabaseRestRequest('upo_online_profiles', { on_conflict: 'user_id' }, {
+          method: 'POST',
+          prefer: 'resolution=merge-duplicates,return=representation',
+          body: {
+            user_id: user.id, display_name: displayName, avatar, frame,
+            equipped_title: equippedTitle, is_public: isPublic, updated_at: new Date().toISOString()
+          }
+        });
+        return json(res, 200, { ok: true, profile: (saved || [])[0] || null });
+      }
+
+      if (req.method === 'GET' && (url.pathname === '/api/online/players' || url.pathname === '/api/online/leaderboard')) {
+        if (rateLimited(req, 'online-directory-read', 60, 60_000, user.id)) {
+          return json(res, 429, { error: 'Bạn tải danh sách quá nhanh. Hãy thử lại sau.' });
+        }
+        const leaderboard = url.pathname.endsWith('/leaderboard');
+        const query = {
+          select: 'display_name,avatar,frame,equipped_title,total_power,card_count',
+          is_public: 'eq.true',
+          order: leaderboard ? 'total_power.desc,updated_at.desc' : 'display_name.asc',
+          limit: String(Math.max(1, Math.min(50, Number(url.searchParams.get('limit')) || 30)))
+        };
+        const rawSearch = url.searchParams.get('q') || '';
+        const search = cleanText(rawSearch, 22).replace(/[^\p{L}\p{N} _-]/gu, '');
+        // A non-empty query that contains no searchable characters must not
+        // silently fall back to returning the entire public directory.
+        if (!leaderboard && rawSearch.trim() && !search) {
+          return json(res, 200, { ok: true, items: [], mode: 'directory' });
+        }
+        if (!leaderboard && search) query.display_name = 'ilike.*' + search + '*';
+        const rows = await supabaseRestRequest('upo_online_profiles', query);
+        return json(res, 200, { ok: true, items: rows || [], mode: leaderboard ? 'verified_reward_power' : 'directory' });
+      }
+
+      return json(res, 404, { error: 'Không tìm thấy API Online này.' });
+    } catch (error) {
+      if (error.code === 'SUPABASE_DATA_API') {
+        console.error('[UPO Online] Supabase request failed:', error.message);
+        return json(res, error.status || 502, { error: 'Dịch vụ UPO Online đang gặp sự cố. Hãy thử lại sau.' });
+      }
+      return json(res, error.status || 500, { error: error.message || 'Không thể tải UPO Online.' });
+    }
+  }
+
+  pruneRooms();
+
+  if (req.method === 'GET' && url.pathname === '/api/rooms/public') {
+    if (rateLimited(req, 'pvp-public-list', 40, 60_000)) return json(res, 429, { error: 'Bạn làm mới danh sách quá nhanh. Đợi một chút nhé.' });
+    const list = [...rooms.values()]
+      .filter(r => r.visibility === 'public' && r.status === 'waiting' && r.players[1] === null)
+      .sort((a, b) => b.createdAt - a.createdAt).slice(0, 30)
+      .map(r => ({ code:r.code, roomName:r.roomName, host:r.players[0]?.name || 'Player', players:1, maxPlayers:2, status:r.status, createdAt:r.createdAt }));
+    return json(res, 200, { ok:true, rooms:list });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/coop/rooms/public') {
+    if (rateLimited(req, 'coop-public-list', 40, 60_000)) return json(res, 429, { error: 'Bạn làm mới danh sách quá nhanh. Đợi một chút nhé.' });
+    const list = [...coopRooms.values()]
+      .filter(r => r.visibility === 'public' && r.status !== 'finished' && r.turnCount === 0 && r.players.length < 4)
+      .sort((a, b) => b.createdAt - a.createdAt).slice(0, 30)
+      .map(r => ({ code:r.code, roomName:r.roomName, bossId:r.bossId, bossName:COOP_BOSSES[r.bossId]?.name || 'Boss', bossEmoji:COOP_BOSSES[r.bossId]?.emoji || '🐉', players:r.players.length, maxPlayers:4, status:r.status, createdAt:r.createdAt }));
+    return json(res, 200, { ok:true, rooms:list });
+  }
+
+  try {
+
+  // Player Trading (introduced in 12.0): LAN room, two-sided offer review and double confirmation; 12.3 preserves evolved card metadata.
+  if (req.method === 'POST' && url.pathname === '/api/trades') {
+    if (rateLimited(req, 'trade-create', 8, 60_000)) return json(res, 429, { error:'Bạn tạo phòng giao dịch quá nhanh. Đợi một chút nhé.' });
+    if (tradeRooms.size >= MAX_ROOMS) return json(res, 503, { error:'Server đang có quá nhiều phòng giao dịch.' });
+    const body = await readBody(req); const code = makeCode(); const token = crypto.randomBytes(32).toString('hex'); const now = Date.now();
+    const room = { code, status:'waiting', players:[{token,name:cleanText(body.nickname,16,'Player'),offer:[],confirmed:false},null], createdAt:now, updatedAt:now };
+    tradeRooms.set(code,room); return json(res,201,{ok:true,code,token,state:tradeView(room,token)});
+  }
+  const tradeJoinMatch = url.pathname.match(/^\/api\/trades\/([A-Z0-9]{6})\/join$/i);
+  if (req.method === 'POST' && tradeJoinMatch) {
+    if (rateLimited(req, 'trade-join', 20, 60_000)) return json(res,429,{error:'Bạn tham gia phòng quá nhanh. Đợi một chút nhé.'});
+    const room=tradeRooms.get(tradeJoinMatch[1].toUpperCase()); if(!room)return json(res,404,{error:'Không tìm thấy phòng giao dịch.'});
+    if(room.status!=='waiting'||room.players[1])return json(res,409,{error:'Phòng đã có đủ người hoặc đã kết thúc.'});
+    const body=await readBody(req); const token=crypto.randomBytes(32).toString('hex'); room.players[1]={token,name:cleanText(body.nickname,16,'Player 2'),offer:[],confirmed:false};room.status='trading';room.updatedAt=Date.now();
+    return json(res,200,{ok:true,code:room.code,token,state:tradeView(room,token)});
+  }
+  const tradeStateMatch=url.pathname.match(/^\/api\/trades\/([A-Z0-9]{6})$/i);
+  if(req.method==='GET'&&tradeStateMatch){const room=tradeRooms.get(tradeStateMatch[1].toUpperCase());if(!room)return json(res,404,{error:'Phòng giao dịch không còn tồn tại.'});const token=url.searchParams.get('token');const index=tradePlayerIndex(room,token);if(index<0)return json(res,403,{error:'Mã thành viên không hợp lệ.'});room.updatedAt=Date.now();return json(res,200,tradeView(room,token));}
+  const tradeOfferMatch=url.pathname.match(/^\/api\/trades\/([A-Z0-9]{6})\/offer$/i);
+  if(req.method==='POST'&&tradeOfferMatch){const room=tradeRooms.get(tradeOfferMatch[1].toUpperCase());if(!room)return json(res,404,{error:'Phòng giao dịch không còn tồn tại.'});const body=await readBody(req);const index=tradePlayerIndex(room,body.token);if(index<0)return json(res,403,{error:'Mã thành viên không hợp lệ.'});if(room.status!=='trading')return json(res,409,{error:'Phòng chưa đủ hai người hoặc đã kết thúc.'});room.players[index].offer=sanitizeTradeOffer(body.offer);room.players.forEach(p=>{if(p)p.confirmed=false;});room.updatedAt=Date.now();return json(res,200,{ok:true,state:tradeView(room,body.token)});}
+  const tradeConfirmMatch=url.pathname.match(/^\/api\/trades\/([A-Z0-9]{6})\/confirm$/i);
+  if(req.method==='POST'&&tradeConfirmMatch){const room=tradeRooms.get(tradeConfirmMatch[1].toUpperCase());if(!room)return json(res,404,{error:'Phòng giao dịch không còn tồn tại.'});const body=await readBody(req);const index=tradePlayerIndex(room,body.token);if(index<0)return json(res,403,{error:'Mã thành viên không hợp lệ.'});if(room.status!=='trading')return json(res,409,{error:'Giao dịch không còn ở trạng thái chờ xác nhận.'});if(room.players.some(p=>!p||!p.offer.length))return json(res,409,{error:'Cả hai bên phải gửi đề nghị trước khi xác nhận.'});room.players[index].confirmed=true;room.updatedAt=Date.now();if(room.players.every(p=>p.confirmed)){room.status='completed';room.completedAt=Date.now();}return json(res,200,{ok:true,state:tradeView(room,body.token)});}
+  const tradeCancelMatch=url.pathname.match(/^\/api\/trades\/([A-Z0-9]{6})\/cancel$/i);
+  if(req.method==='POST'&&tradeCancelMatch){const room=tradeRooms.get(tradeCancelMatch[1].toUpperCase());if(!room)return json(res,200,{ok:true});const body=await readBody(req);const index=tradePlayerIndex(room,body.token);if(index<0)return json(res,403,{error:'Mã thành viên không hợp lệ.'});if(room.status==='completed')return json(res,409,{error:'Giao dịch đã hoàn tất, không thể hủy.'});room.status='cancelled';room.updatedAt=Date.now();return json(res,200,{ok:true,state:tradeView(room,body.token)});}
+
+  // Tournament Hub: server-authoritative registration, brackets and two-sided result confirmation.
+  if (req.method === 'GET' && url.pathname === '/api/tournaments/public') {
+    if (rateLimited(req, 'tournament-public', 30, 60_000)) return json(res, 429, { error: 'Làm mới danh sách giải quá nhanh. Chờ một chút nhé.' });
+    const list = [...tournaments.values()].filter(t => t.visibility === 'public' && t.status === 'registration' && t.entrants.length < t.capacity)
+      .sort((a,b) => b.createdAt - a.createdAt).slice(0, 40)
+      .map(t => ({ code:t.code, name:t.name, format:t.format, playerCount:t.entrants.length, capacity:t.capacity, competitorCount:t.format === 'solo' ? t.entrants.length : t.teams.length, maxCompetitors:t.format === 'solo' ? t.capacity : t.capacity/2, hostName:t.hostName, status:t.status }));
+    return json(res, 200, { ok:true, tournaments:list });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/tournaments') {
+    if (rateLimited(req, 'tournament-create', 6, 60_000)) return json(res, 429, { error: 'Bạn tạo giải quá nhanh. Đợi một chút nhé.' });
+    if (tournaments.size >= 200) return json(res, 503, { error: 'Máy chủ đã có quá nhiều giải. Thử lại sau.' });
+    const body = await readBody(req);
+    const format = body.format === 'duo' ? 'duo' : 'solo';
+    const visibility = body.visibility === 'public' ? 'public' : 'private';
+    const name = cleanText(body.name, 40, 'Ultimate Cup');
+    const hostName = cleanText(body.nickname, 16, 'Host');
+    const code = makeCode();
+    const hostToken = crypto.randomBytes(32).toString('hex');
+    const hostEntrantId = crypto.randomBytes(8).toString('hex');
+    const now = Date.now();
+    const entrant = { id:hostEntrantId, token:hostToken, name:hostName, teamId:null, createdAt:now };
+    const tournament = { code, name, format, visibility, capacity:16, hostName, hostToken, hostEntrantId, entrants:[entrant], teams:[], status:'registration', rounds:[], championId:null, createdAt:now, updatedAt:now };
+    let teamInviteCode = null;
+    if (format === 'duo') {
+      const team = { id:crypto.randomBytes(8).toString('hex'), name:cleanText(body.teamName, 24, `${hostName} Team`), inviteCode:makeInviteCode(tournament), memberIds:[hostEntrantId] };
+      entrant.teamId = team.id; tournament.teams.push(team); teamInviteCode = team.inviteCode;
+    }
+    tournaments.set(code, tournament); persistTournament(tournament);
+    return json(res, 201, { ok:true, code, token:hostToken, teamInviteCode, state:tournamentView(tournament, hostToken) });
+  }
+
+  const tournamentJoinMatch = url.pathname.match(/^\/api\/tournaments\/([A-Z0-9]{6})\/join$/i);
+  if (req.method === 'POST' && tournamentJoinMatch) {
+    if (rateLimited(req, 'tournament-join', 25, 60_000)) return json(res, 429, { error: 'Bạn tham gia giải quá nhanh. Chờ một chút nhé.' });
+    const tournament = tournaments.get(tournamentJoinMatch[1].toUpperCase());
+    if (!tournament) return json(res, 404, { error: 'Không tìm thấy giải đấu.' });
+    if (tournament.status !== 'registration') return json(res, 409, { error: 'Giải đã khóa đăng ký hoặc bắt đầu.' });
+    if (tournament.entrants.length >= tournament.capacity) return json(res, 409, { error: 'Giải đã đủ 16 người.' });
+    const body = await readBody(req);
+    const token = crypto.randomBytes(32).toString('hex');
+    const id = crypto.randomBytes(8).toString('hex');
+    const now = Date.now();
+    const entrant = { id, token, name:cleanText(body.nickname, 16, `Player ${tournament.entrants.length + 1}`), teamId:null, createdAt:now };
+    let teamInviteCode = null;
+    if (tournament.format === 'solo') {
+      if (body.teamInviteCode) return json(res, 400, { error: 'Giải Solo không dùng mã đội.' });
+    } else {
+      const invite = String(body.teamInviteCode || '').trim().toUpperCase();
+      if (invite) {
+        const team = tournament.teams.find(t => t.inviteCode === invite);
+        if (!team) return json(res, 404, { error: 'Không tìm thấy mã đội.' });
+        if (team.memberIds.length >= 2) return json(res, 409, { error: 'Đội này đã đủ 2 thành viên.' });
+        team.memberIds.push(id); entrant.teamId = team.id;
+      } else {
+        if (tournament.teams.length >= tournament.capacity / 2) return json(res, 409, { error: 'Giải đã đủ 8 đội.' });
+        const team = { id:crypto.randomBytes(8).toString('hex'), name:cleanText(body.teamName, 24, `${entrant.name} Team`), inviteCode:makeInviteCode(tournament), memberIds:[id] };
+        entrant.teamId = team.id; tournament.teams.push(team); teamInviteCode = team.inviteCode;
+      }
+    }
+    tournament.entrants.push(entrant); persistTournament(tournament);
+    return json(res, 201, { ok:true, code:tournament.code, token, teamInviteCode, state:tournamentView(tournament, token) });
+  }
+
+  const tournamentStateMatch = url.pathname.match(/^\/api\/tournaments\/([A-Z0-9]{6})$/i);
+  if (req.method === 'GET' && tournamentStateMatch) {
+    const tournament = tournaments.get(tournamentStateMatch[1].toUpperCase());
+    if (!tournament) return json(res, 404, { error: 'Giải đấu không còn tồn tại.' });
+    const token = url.searchParams.get('token') || '';
+    if (tournament.visibility !== 'public' && tournamentPlayerIndex(tournament, token) < 0) return json(res, 403, { error: 'Giải riêng tư cần mã tham gia hợp lệ.' });
+    return json(res, 200, tournamentView(tournament, token));
+  }
+
+  const tournamentStartMatch = url.pathname.match(/^\/api\/tournaments\/([A-Z0-9]{6})\/start$/i);
+  if (req.method === 'POST' && tournamentStartMatch) {
+    const tournament = tournaments.get(tournamentStartMatch[1].toUpperCase());
+    if (!tournament) return json(res, 404, { error: 'Không tìm thấy giải đấu.' });
+    const body = await readBody(req);
+    if (typeof body.hostToken !== 'string' || body.hostToken !== tournament.hostToken) return json(res, 403, { error: 'Chỉ chủ giải mới được bắt đầu.' });
+    if (tournament.status !== 'registration') return json(res, 409, { error: 'Giải đã bắt đầu hoặc kết thúc.' });
+    if (tournament.entrants.length < 2) return json(res, 409, { error: 'Cần ít nhất 2 người tham gia.' });
+    if (tournament.format === 'duo' && (tournament.teams.length < 2 || tournament.teams.some(team => team.memberIds.length !== 2))) return json(res, 409, { error: 'Mỗi đội phải đủ 2 thành viên và cần ít nhất 2 đội.' });
+    buildTournamentBracket(tournament); persistTournament(tournament);
+    return json(res, 200, tournamentView(tournament, body.hostToken));
+  }
+
+  const tournamentReportMatch = url.pathname.match(/^\/api\/tournaments\/([A-Z0-9]{6})\/matches\/([A-Z0-9]+)\/report$/i);
+  if (req.method === 'POST' && tournamentReportMatch) {
+    if (rateLimited(req, 'tournament-report', 20, 60_000)) return json(res, 429, { error: 'Gửi kết quả quá nhanh.' });
+    const tournament = tournaments.get(tournamentReportMatch[1].toUpperCase());
+    if (!tournament) return json(res, 404, { error: 'Không tìm thấy giải.' });
+    const body = await readBody(req);
+    const entrantIndex = tournamentPlayerIndex(tournament, body.token);
+    if (entrantIndex < 0) return json(res, 403, { error: 'Token người chơi không hợp lệ.' });
+    const entrant = tournament.entrants[entrantIndex];
+    const match = tournamentMatchForReport(tournament, tournamentReportMatch[2].toUpperCase());
+    if (!match) return json(res, 404, { error: 'Không tìm thấy trận đấu.' });
+    if (!['pending', 'reporting'].includes(match.status)) return json(res, 409, { error: 'Trận này không nhận báo kết quả nữa.' });
+    const competitorId = tournament.format === 'solo' ? entrant.id : entrant.teamId;
+    const sideIndex = match.sides.indexOf(competitorId);
+    if (sideIndex < 0) return json(res, 403, { error: 'Bạn không thuộc hai bên của trận này.' });
+    if (tournament.format === 'duo') {
+      const team = tournament.teams.find(x => x.id === entrant.teamId);
+      if (!team || team.memberIds[0] !== entrant.id) return json(res, 403, { error: 'Chỉ đội trưởng được xác nhận kết quả ở bản 10.0.0.' });
+    }
+    const winnerSide = Number(body.winnerSide);
+    if (![0,1].includes(winnerSide)) return json(res, 400, { error: 'Chọn bên thắng hợp lệ.' });
+    if (match.reports[sideIndex] !== null) return json(res, 409, { error: 'Bên của bạn đã gửi xác nhận.' });
+    match.reports[sideIndex] = winnerSide;
+    if (match.reports[0] !== null && match.reports[1] !== null) {
+      if (match.reports[0] === match.reports[1]) {
+        match.status = 'complete'; match.winnerId = match.sides[winnerSide]; match.confirmedAt = Date.now();
+      } else {
+        match.status = 'disputed';
+      }
+    } else match.status = 'reporting';
+    tournament.logs = tournament.logs || [];
+    tournament.logs.push({ at:Date.now(), message:`${entrant.name} đã gửi xác nhận kết quả trận ${match.id}.` });
+    propagateTournament(tournament); persistTournament(tournament);
+    return json(res, 200, tournamentView(tournament, body.token));
+  }
+
+  const tournamentResolveMatch = url.pathname.match(/^\/api\/tournaments\/([A-Z0-9]{6})\/matches\/([A-Z0-9]+)\/resolve$/i);
+  if (req.method === 'POST' && tournamentResolveMatch) {
+    const tournament = tournaments.get(tournamentResolveMatch[1].toUpperCase());
+    if (!tournament) return json(res, 404, { error: 'Không tìm thấy giải.' });
+    const body = await readBody(req);
+    if (typeof body.hostToken !== 'string' || body.hostToken !== tournament.hostToken) return json(res, 403, { error: 'Chỉ chủ giải mới được xử lý tranh chấp.' });
+    const match = tournamentMatchForReport(tournament, tournamentResolveMatch[2].toUpperCase());
+    if (!match || match.status !== 'disputed') return json(res, 409, { error: 'Trận không ở trạng thái tranh chấp.' });
+    const winnerSide = Number(body.winnerSide);
+    if (![0,1].includes(winnerSide) || !match.sides[winnerSide]) return json(res, 400, { error: 'Chọn bên thắng hợp lệ.' });
+    match.status = 'complete'; match.winnerId = match.sides[winnerSide]; match.resolvedByHost = true; match.confirmedAt = Date.now();
+    propagateTournament(tournament); persistTournament(tournament);
+    return json(res, 200, tournamentView(tournament, body.hostToken));
+  }
+
+    if (req.method === 'POST' && url.pathname === '/api/rooms') {
+      if (rateLimited(req, 'pvp-create', 10, 60_000)) return json(res, 429, { error: 'Tạo phòng quá nhanh. Đợi một phút rồi thử lại.' });
+      if (rooms.size >= MAX_ROOMS) return json(res, 503, { error: 'Máy chủ đang có quá nhiều phòng. Thử lại sau.' });
+      const body = await readBody(req);
+      const deck = parseDeck(body.deck);
+      const code = makeCode();
+      const token = crypto.randomBytes(32).toString('hex');
+      const now = Date.now();
+      const player = { token, name: cleanText(body.nickname, 16, 'Player 1'), deck, lastSeen: now, lastActionAt: 0 };
+      const room = {
+        code, visibility: body.visibility === 'public' ? 'public' : 'private',
+        roomName: cleanText(body.roomName, 32, `${player.name} · PvP`),
+        players: [player, null], status: 'waiting', turn: 0, turnNumber: 1,
+        hp: [100, 100], shields: [0, 0], used: [[], []], winnerIndex: null, resultReason: '',
+        logs: [{ at: now, message: `${player.name} đã tạo phòng. Đang chờ người chơi thứ hai...` }],
+        createdAt: now, updatedAt: now
+      };
+      rooms.set(code, room);
+      return json(res, 201, { ok: true, code, token, state: viewFor(room, 0) });
+    }
+
+    const joinMatch = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/join$/i);
+    if (req.method === 'POST' && joinMatch) {
+      if (rateLimited(req, 'pvp-join', 18, 60_000)) return json(res, 429, { error: 'Bạn thử mã phòng quá nhiều lần. Đợi một phút rồi thử lại.' });
+      const code = joinMatch[1].toUpperCase();
+      const room = rooms.get(code);
+      if (!room) return json(res, 404, { error: 'Không tìm thấy phòng. Kiểm tra lại mã phòng.' });
+      if (room.players[1]) return json(res, 409, { error: 'Phòng đã đủ hai người chơi.' });
+      const body = await readBody(req);
+      const deck = parseDeck(body.deck);
+      const token = crypto.randomBytes(32).toString('hex');
+      const now = Date.now();
+      const player = { token, name: cleanText(body.nickname, 16, 'Player 2'), deck, lastSeen: now, lastActionAt: 0 };
+      room.players[1] = player;
+      room.status = 'battle';
+      room.turn = 0;
+      room.turnNumber = 1;
+      room.updatedAt = now;
+      room.logs.push({ at: now, message: `${player.name} đã tham gia! Trận PvP bắt đầu. ${room.players[0].name} đi trước.` });
+      return json(res, 200, { ok: true, code, token, state: viewFor(room, 1) });
+    }
+
+    const roomMatch = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})$/i);
+    if (req.method === 'GET' && roomMatch) {
+      const room = rooms.get(roomMatch[1].toUpperCase());
+      if (!room) return json(res, 404, { error: 'Phòng không còn tồn tại hoặc đã hết hạn.' });
+      const token = url.searchParams.get('token');
+      const playerIndex = getPlayer(room, token);
+      if (playerIndex < 0) return json(res, 403, { error: 'Mã kết nối không hợp lệ.' });
+      room.players[playerIndex].lastSeen = Date.now();
+      room.updatedAt = Date.now();
+      return json(res, 200, viewFor(room, playerIndex));
+    }
+
+    const attackMatch = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/attack$/i);
+    if (req.method === 'POST' && attackMatch) {
+      const room = rooms.get(attackMatch[1].toUpperCase());
+      if (!room) return json(res, 404, { error: 'Phòng không còn tồn tại.' });
+      const body = await readBody(req);
+      const playerIndex = getPlayer(room, body.token);
+      if (playerIndex < 0) return json(res, 403, { error: 'Mã kết nối không hợp lệ.' });
+      const player = room.players[playerIndex];
+      const now = Date.now();
+      if (now - player.lastActionAt < 350) return json(res, 429, { error: 'Bạn thao tác quá nhanh. Thử lại nhé.' });
+      if (room.status !== 'battle') return json(res, 409, { error: 'Trận đấu chưa sẵn sàng hoặc đã kết thúc.' });
+      if (room.turn !== playerIndex) return json(res, 409, { error: 'Chưa đến lượt của bạn.' });
+      const cardIndex = Number(body.cardIndex);
+      if (!Number.isInteger(cardIndex) || cardIndex < 0 || cardIndex >= player.deck.length) return json(res, 400, { error: 'Lựa chọn thẻ không hợp lệ.' });
+      if (room.used[playerIndex].includes(cardIndex)) return json(res, 409, { error: 'Thẻ này đã được sử dụng.' });
+
+      const card = player.deck[cardIndex];
+      const opponentIndex = 1 - playerIndex;
+      const skills = {
+        Common:    { name: 'Đòn cơ bản', bonus: 0 },
+        Uncommon: { name: 'Tăng tốc', bonus: 2 },
+        Rare:      { name: 'Xuyên giáp', bonus: 4 },
+        Epic:      { name: 'Khiên năng lượng', shield: 12 },
+        Legendary: { name: 'Bạo kích', bonus: 8 },
+        Mythic:    { name: 'Hút sinh lực', lifesteal: 0.25 },
+        Divine:    { name: 'Chúc phúc', heal: 14 },
+        Boss:      { name: 'Uy áp Titan', bonus: 12, shield: 10 },
+        Secret:       { name: 'Phá vỡ thực tại', bonus: 10, shield: 8 },
+        Celestival:   { name: 'Thiên quang', bonus: 12, shield: 10 },
+        Transcendent:{ name: 'Siêu việt', bonus: 15, shield: 12 },
+        Limited:      { name: 'Hợp thể giới hạn', bonus: 18, shield: 16, heal: 8 }
+      };
+      const skill = skills[card.rarity] || skills.Common;
+      const packSkills = {
+        'POKÉMON': { name:'Elemental Surge', bonus:4 }, 'FOOTBALL': { name:'Clutch Finish', bonus:5, heal:2 },
+        'MEME': { name:'Chaos Guard', shield:4 }, 'BASKETBALL': { name:'Slam Dunk', bonus:4 },
+        'ANIME HEROES': { name:'Awakening Pulse', bonus:4, heal:2 }, 'SUPERCAR': { name:'Nitro Drive', bonus:5 }
+      };
+      const packSkill = packSkills[String(card.pack || '').toUpperCase()] || { name:'Signature Skill', bonus:0 };
+      const starLevel = Math.max(1, Math.min(10, Number(card.starLevel) || 1));
+      const awakeningBonus = Math.max(0, starLevel - 5) * 2;
+      const damage = Math.max(8, Math.min(70, Math.round(card.power * 0.12) + crypto.randomInt(4, 9) + (skill.bonus || 0) + (packSkill.bonus || 0) + awakeningBonus));
+      const absorbed = Math.min(room.shields[opponentIndex], damage);
+      room.shields[opponentIndex] -= absorbed;
+      const hpDamage = damage - absorbed;
+      room.hp[opponentIndex] = Math.max(0, room.hp[opponentIndex] - hpDamage);
+      let effects = [];
+      const shieldGain = (skill.shield || 0) + (packSkill.shield || 0) + (starLevel >= 8 ? 4 : 0);
+      if (shieldGain) {
+        room.shields[playerIndex] = Math.min(30, room.shields[playerIndex] + shieldGain);
+        effects.push(`nhận ${shieldGain} khiên`);
+      }
+      const healGain = (skill.heal || 0) + (packSkill.heal || 0) + (starLevel >= 10 ? 5 : 0);
+      if (healGain) {
+        const before = room.hp[playerIndex];
+        room.hp[playerIndex] = Math.min(100, before + healGain);
+        if (room.hp[playerIndex] > before) effects.push(`hồi ${room.hp[playerIndex] - before} HP`);
+      }
+      if (skill.lifesteal) {
+        const heal = Math.min(12, Math.floor(hpDamage * skill.lifesteal));
+        const before = room.hp[playerIndex];
+        room.hp[playerIndex] = Math.min(100, before + heal);
+        if (room.hp[playerIndex] > before) effects.push(`hút ${room.hp[playerIndex] - before} HP`);
+      }
+      room.used[playerIndex].push(cardIndex);
+      room.turnNumber += 1;
+      player.lastActionAt = now;
+      room.updatedAt = now;
+      const blockText = absorbed ? ` khiên đỡ ${absorbed}` : '';
+      const effectText = effects.length ? ` · ${effects.join(', ')}` : '';
+      room.logs.push({ at: now, message: `${player.name} dùng ${card.emoji} ${card.name} · ${skill.name} + ${packSkill.name} · ${starLevel}★: ${damage} sát thương (${hpDamage} HP${blockText})${effectText}.` });
+      finishIfNeeded(room);
+      if (room.status === 'battle') {
+        const next = 1 - playerIndex;
+        const nextExhausted = room.used[next].length >= room.players[next].deck.length;
+        const currentExhausted = room.used[playerIndex].length >= player.deck.length;
+        room.turn = nextExhausted && !currentExhausted ? playerIndex : next;
+        if (nextExhausted && currentExhausted) finishIfNeeded(room);
+      }
+      return json(res, 200, viewFor(room, playerIndex));
+    }
+
+    const reactionMatch = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/reaction$/i);
+    if (req.method === 'POST' && reactionMatch) {
+      const room = rooms.get(reactionMatch[1].toUpperCase());
+      if (!room) return json(res, 404, { error: 'Phòng không còn tồn tại.' });
+      const body = await readBody(req);
+      const playerIndex = getPlayer(room, body.token);
+      if (playerIndex < 0) return json(res, 403, { error: 'Mã kết nối không hợp lệ.' });
+      const player = room.players[playerIndex];
+      const now = Date.now();
+      if (!REACTIONS.has(body.reaction)) return json(res, 400, { error: 'Biểu cảm không hợp lệ.' });
+      if (now - (player.lastReactionAt || 0) < 900) return json(res, 429, { error: 'Chờ một chút trước khi gửi biểu cảm tiếp theo.' });
+      if (room.status === 'finished') return json(res, 409, { error: 'Trận đấu đã kết thúc.' });
+      player.lastReactionAt = now;
+      player.lastSeen = now;
+      room.updatedAt = now;
+      room.logs.push({ at: now, message: `${player.name}: ${body.reaction}` });
+      room.logs = room.logs.slice(-40);
+      return json(res, 200, viewFor(room, playerIndex));
+    }
+
+    const leaveMatch = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/leave$/i);
+    if (req.method === 'POST' && leaveMatch) {
+      const room = rooms.get(leaveMatch[1].toUpperCase());
+      if (!room) return json(res, 200, { ok: true });
+      const body = await readBody(req);
+      const playerIndex = getPlayer(room, body.token);
+      if (playerIndex < 0) return json(res, 403, { error: 'Mã kết nối không hợp lệ.' });
+      const opponentIndex = 1 - playerIndex;
+      if (room.players[opponentIndex] && room.status === 'battle') {
+        room.status = 'finished';
+        room.winnerIndex = opponentIndex;
+        room.resultReason = 'Một người chơi đã rời phòng';
+        room.logs.push({ at: Date.now(), message: `${room.players[playerIndex].name} đã rời phòng. ${room.players[opponentIndex].name} thắng trận.` });
+      } else {
+        rooms.delete(room.code);
+      }
+      return json(res, 200, { ok: true });
+    }
+
+    // CO-OP PvE: shared boss HP; 2-4 players bring up to three cards each.
+    if (req.method === 'POST' && url.pathname === '/api/coop/rooms') {
+      if (rateLimited(req, 'coop-create', 10, 60_000)) return json(res, 429, { error: 'Tạo party quá nhanh. Đợi một phút rồi thử lại.' });
+      if (coopRooms.size >= MAX_ROOMS) return json(res, 503, { error: 'Máy chủ đang có quá nhiều party.' });
+      const body = await readBody(req);
+      const boss = COOP_BOSSES[body.bossId];
+      if (!boss) return json(res, 400, { error: 'Boss Co-op không hợp lệ.' });
+      const deck = parseCoopDeck(body.deck);
+      const code = makeCode();
+      const token = crypto.randomBytes(32).toString('hex');
+      const now = Date.now();
+      const player = { token, name: cleanText(body.nickname, 16, 'Player'), deck, hp: 120, used: [], damage: 0, lastSeen: now, lastActionAt: 0, left: false };
+      const room = { code, visibility: body.visibility === 'public' ? 'public' : 'private', roomName: cleanText(body.roomName, 32, `${player.name} · Co-op`), bossId: boss.id, bossHp: boss.hp, maxHp: boss.hp, players: [player], status: 'waiting', victory: false, turnCount: 0, logs: [{ at: now, message: `${player.name} đã tạo party săn ${boss.name}. Đang chờ đồng đội...` }], createdAt: now, updatedAt: now };
+      coopRooms.set(code, room);
+      return json(res, 201, { ok: true, code, token, state: coopViewFor(room, 0) });
+    }
+
+    const coopJoinMatch = url.pathname.match(/^\/api\/coop\/rooms\/([A-Z0-9]{6})\/join$/i);
+    if (req.method === 'POST' && coopJoinMatch) {
+      if (rateLimited(req, 'coop-join', 24, 60_000)) return json(res, 429, { error: 'Bạn thử tham gia quá nhiều lần. Đợi một phút rồi thử lại.' });
+      const code = coopJoinMatch[1].toUpperCase();
+      const room = coopRooms.get(code);
+      if (!room) return json(res, 404, { error: 'Không tìm thấy party Co-op.' });
+      if (room.status === 'finished' || room.turnCount > 0 || room.players.length >= 4) return json(res, 409, { error: 'Party đã bắt đầu tấn công hoặc đủ 4 người.' });
+      const body = await readBody(req);
+      const deck = parseCoopDeck(body.deck);
+      const token = crypto.randomBytes(32).toString('hex');
+      const now = Date.now();
+      const player = { token, name: cleanText(body.nickname, 16, `Player ${room.players.length + 1}`), deck, hp: 120, used: [], damage: 0, lastSeen: now, lastActionAt: 0, left: false };
+      room.players.push(player);
+      room.updatedAt = now;
+      room.logs.push({ at: now, message: `${player.name} đã nhập party! (${room.players.length}/4)` });
+      if (room.players.length >= 2) { room.status = 'battle'; room.logs.push({ at: now, message: '🤝 Đủ đồng đội! Bắt đầu săn Boss!' }); }
+      return json(res, 200, { ok: true, code, token, state: coopViewFor(room, room.players.length - 1) });
+    }
+
+    const coopRoomMatch = url.pathname.match(/^\/api\/coop\/rooms\/([A-Z0-9]{6})$/i);
+    if (req.method === 'GET' && coopRoomMatch) {
+      const room = coopRooms.get(coopRoomMatch[1].toUpperCase());
+      if (!room) return json(res, 404, { error: 'Party không còn tồn tại hoặc đã hết hạn.' });
+      const token = url.searchParams.get('token');
+      const playerIndex = coopPlayerIndex(room, token);
+      if (playerIndex < 0) return json(res, 403, { error: 'Mã thành viên không hợp lệ.' });
+      room.players[playerIndex].lastSeen = Date.now(); room.updatedAt = Date.now();
+      return json(res, 200, coopViewFor(room, playerIndex));
+    }
+
+    const coopAttackMatch = url.pathname.match(/^\/api\/coop\/rooms\/([A-Z0-9]{6})\/attack$/i);
+    if (req.method === 'POST' && coopAttackMatch) {
+      const room = coopRooms.get(coopAttackMatch[1].toUpperCase());
+      if (!room) return json(res, 404, { error: 'Party không còn tồn tại.' });
+      const body = await readBody(req);
+      const playerIndex = coopPlayerIndex(room, body.token);
+      if (playerIndex < 0) return json(res, 403, { error: 'Mã thành viên không hợp lệ.' });
+      const player = room.players[playerIndex];
+      const now = Date.now();
+      if (room.status !== 'battle') return json(res, 409, { error: 'Cần ít nhất 2 người để bắt đầu và party chưa ở trạng thái chiến đấu.' });
+      if (player.left || player.hp <= 0) return json(res, 409, { error: 'Nhân vật của bạn đã rời trận hoặc hết HP.' });
+      if (now - player.lastActionAt < 350) return json(res, 429, { error: 'Chờ một chút trước đòn đánh tiếp theo.' });
+      const cardIndex = Number(body.cardIndex);
+      if (!Number.isInteger(cardIndex) || cardIndex < 0 || cardIndex >= player.deck.length) return json(res, 400, { error: 'Lựa chọn thẻ không hợp lệ.' });
+      if (player.used.includes(cardIndex)) return json(res, 409, { error: 'Thẻ này đã được dùng trong chuyến farm.' });
+      const card = player.deck[cardIndex];
+      const boss = COOP_BOSSES[room.bossId];
+      room.turnCount += 1;
+      const packSkills = {
+        'POKÉMON': { name:'Elemental Surge', bonus:12 }, 'FOOTBALL': { name:'Clutch Finish', bonus:18 },
+        'MEME': { name:'Chaos Guard', bonus:14 }, 'BASKETBALL': { name:'Slam Dunk', bonus:20 },
+        'ANIME HEROES': { name:'Awakening Pulse', bonus:16, heal:6 }, 'SUPERCAR': { name:'Nitro Drive', bonus:22 }
+      };
+      const packSkill = packSkills[String(card.pack || '').toUpperCase()] || { name:'Signature Skill', bonus:0 };
+      const raritySkills = {
+        Common:{name:'Đòn cơ bản',bonus:0}, Uncommon:{name:'Tăng tốc',bonus:3},
+        Rare:{name:'Xuyên giáp',bonus:6}, Epic:{name:'Khiên năng lượng',bonus:5,heal:2},
+        Legendary:{name:'Bạo kích',bonus:9}, Mythic:{name:'Hút sinh lực',bonus:8,heal:3},
+        Divine:{name:'Chúc phúc',bonus:8,heal:8}, Boss:{name:'Uy áp Titan',bonus:10,heal:3},
+        Secret:{name:'Phá vỡ thực tại',bonus:12}, Celestival:{name:'Thiên quang',bonus:14,heal:4},
+        Transcendent:{name:'Siêu việt',bonus:18,heal:5}, Limited:{name:'Hợp thể giới hạn',bonus:22,heal:8}
+      };
+      const raritySkill = raritySkills[card.rarity] || raritySkills.Common;
+      const starLevel = Math.max(1, Math.min(10, Number(card.starLevel) || 1));
+      const awakenMultiplier = 1 + Math.min(0.15, Math.max(0, starLevel - 5) * 0.03);
+      let damage = Math.max(25, Math.round((card.power * 1.5 + crypto.randomInt(20, 46) + (packSkill.bonus || 0) + (raritySkill.bonus || 0)) * awakenMultiplier));
+      let special = `${raritySkill.name} + ${packSkill.name}${starLevel >= 10 ? ' · Ultimate Skill' : starLevel >= 8 ? ' · Aura' : starLevel >= 6 ? ' · Awakened' : ''}`;
+      if (boss.id === 'pokemon' && room.turnCount % 3 === 0) { damage = Math.floor(damage * 0.8); special += ' · Long Giáp giảm 20% sát thương.'; }
+      if (boss.id === 'meme' && crypto.randomInt(100) < 20) { damage = Math.floor(damage * 0.55); special += ' · Meme RNG làm đòn đánh chệch hướng!'; }
+      if (boss.id === 'anime_heroes' && room.turnCount % 3 === 0) { damage = Math.floor(damage * 0.72); special += ' · Void Shield hấp thụ 28% sát thương!'; }
+      room.bossHp = Math.max(0, room.bossHp - damage);
+      const skillHeal = (packSkill.heal || 0) + (raritySkill.heal || 0);
+      if (skillHeal) { const healed = Math.min(skillHeal, 100 - player.hp); player.hp += healed; if (healed > 0) special += ` · hồi ${healed} HP`; }
+      if (starLevel >= 10) { const healed = Math.min(5, 100 - player.hp); player.hp += healed; if (healed > 0) special += ` · Ultimate hồi ${healed} HP`; }
+      player.used.push(cardIndex); player.damage += damage; player.lastActionAt = now; player.lastSeen = now;
+      room.logs.push({ at: now, message: `${player.name} dùng ${card.emoji} ${card.name} (${card.rarity}) gây ${damage} sát thương.${special ? ' ' + special : ''}` });
+      if (room.bossHp <= 0) {
+        room.status = 'finished'; room.victory = true;
+        room.logs.push({ at: now, message: `🏆 CẢ ĐỘI ĐÃ HẠ ${boss.name}! Tất cả thành viên trong party nhận thưởng.` });
+      } else {
+        const nitroOverdrive = boss.id === 'supercar' && room.turnCount % 4 === 0;
+        let retaliation = crypto.randomInt(12, 23) + (boss.id === 'football' && room.turnCount % 2 === 0 ? 7 : 0) + (boss.id === 'basketball' ? Math.floor(room.turnCount / 3) * 2 : 0) + (nitroOverdrive ? 12 : 0);
+        player.hp = Math.max(0, player.hp - retaliation);
+        const retaliationNote = nitroOverdrive ? ' · Nitro Overdrive tăng thêm 12 sát thương!' : '';
+        room.logs.push({ at: now, message: `${boss.name} phản công ${player.name}, gây ${retaliation} sát thương.${retaliationNote} ${player.name} còn ${player.hp} HP.` });
+        const allUnable = room.players.every(p => p.left || p.hp <= 0 || p.used.length >= p.deck.length);
+        if (allUnable) { room.status = 'finished'; room.victory = false; room.logs.push({ at: now, message: '💥 Cả đội đã cạn HP hoặc hết thẻ. Boss trụ vững lần này.' }); }
+      }
+      room.logs = room.logs.slice(-60); room.updatedAt = now;
+      return json(res, 200, coopViewFor(room, playerIndex));
+    }
+
+    const coopLeaveMatch = url.pathname.match(/^\/api\/coop\/rooms\/([A-Z0-9]{6})\/leave$/i);
+    if (req.method === 'POST' && coopLeaveMatch) {
+      const room = coopRooms.get(coopLeaveMatch[1].toUpperCase());
+      if (!room) return json(res, 200, { ok: true });
+      const body = await readBody(req);
+      const playerIndex = coopPlayerIndex(room, body.token);
+      if (playerIndex < 0) return json(res, 403, { error: 'Mã thành viên không hợp lệ.' });
+      room.players[playerIndex].left = true; room.players[playerIndex].hp = 0; room.updatedAt = Date.now();
+      room.logs.push({ at: Date.now(), message: `${room.players[playerIndex].name} đã rời party.` });
+      if (room.status === 'waiting' && playerIndex === 0) { coopRooms.delete(room.code); return json(res, 200, { ok: true }); }
+      if (room.status === 'battle' && room.players.every(p => p.left || p.hp <= 0 || p.used.length >= p.deck.length)) { room.status = 'finished'; room.victory = false; room.logs.push({ at: Date.now(), message: 'Party không còn thành viên có thể chiến đấu.' }); }
+      return json(res, 200, { ok: true });
+    }
+
+    return json(res, 404, { error: 'Không tìm thấy API này.' });
+  } catch (error) {
+    return json(res, error.status || 500, { error: error.message || 'Lỗi máy chủ.' });
+  }
+  } catch (error) {
+    console.error('[UPO HTTP] Request failed:', error && error.message ? error.message : error);
+    if (!res.headersSent) return json(res, error.status || 500, { error: error.message || 'Lỗi máy chủ.' });
+    if (!res.writableEnded) res.end();
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log('\n🏆 ULTIMATE PACK OPENER 13.1.3 COMPACT UI SERVER');
+  console.log(`Local:  http://localhost:${PORT}`);
+  const isPrivateIPv4 = (address) => {
+    const octets = address.split('.').map(Number);
+    if (octets.length !== 4 || octets.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+    return octets[0] === 10 || (octets[0] === 192 && octets[1] === 168) || (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31);
+  };
+  for (const [interfaceName, items] of Object.entries(os.networkInterfaces())) {
+    for (const item of (items || [])) {
+      if ((item.family === 'IPv4' || item.family === 4) && !item.internal && isPrivateIPv4(item.address)) {
+        console.log(`LAN [${interfaceName}]: http://${item.address}:${PORT}`);
+      }
+    }
+  }
+  console.log('\nWi-Fi: PC và điện thoại mở cùng địa chỉ LAN ở trên.');
+  console.log('Riêng tư: mời bằng mã. Công khai: người trong cùng LAN thấy phòng trong danh sách.');
+  console.log('PvP 1v1 + Co-op PvE 2–4 người + Tournament Solo/Duo tối đa 16 người + Player Trading LAN 1v1.');
+  console.log('UPO 13.1.3: Compact UI / Mobile Revolution; 6 pack / 396 thẻ; Weekend Gift Center, CUOITUANVUIVE Redeem Code and one-time Premium Ticket; Smart Card Search, Collection Album 2.0, Boss Mastery and Card Showcase; 11 bậc hiếm; Evolution 10★; Card Flip 2.0; Legendary+ Celebration; Pack Shop; 5 Solo Bosses / 6 Co-op Bosses; PvP, Co-op, Trading, Tournament; POWER 600.');
+  console.log('Tournament lưu trong tournaments.v10.json; giữ cửa sổ này mở trong khi chơi.');
+  console.log('Chỉ dùng Wi-Fi tin cậy; không bật port forwarding hoặc chia sẻ server ra Internet.\n');
+});
+, 'i'));
+  if (req.method === 'PATCH' && adminEventItemMatch) {
+    return adminJson(req, res, async (user) => {
+      const body = await readBody(req);
+      const title = cleanText(body.title, 100);
+      const message = cleanText(body.body, 2000);
+      const startsAt = adminDate(body.starts_at, null, 'bắt đầu');
+      const endsAt = adminDate(body.ends_at, null, 'kết thúc');
+      if (!title || !startsAt || !endsAt || new Date(endsAt) <= new Date(startsAt)) {
+        return json(res, 400, { error: 'Sự kiện cần có tên, giờ bắt đầu và giờ kết thúc hợp lệ.' });
+      }
+      const rewards = adminRewards(body.rewards, body.card_id || '');
+      const eventType = cleanText(body.event_type, 40, 'general').toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'general';
+      const themeKey = cleanText(body.theme_key, 40, 'general').toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'general';
+      const rows = await supabaseRestRequest('upo_server_events', {
+        id: 'eq.' + adminEventItemMatch[1], environment: 'eq.' + UPO_ENVIRONMENT
+      }, {
+        method: 'PATCH', prefer: 'return=representation',
+        body: {
+          title, body: message, event_type: eventType, theme_key: themeKey,
+          banner_emoji: cleanText(body.banner_emoji, 12, '🎉'), rewards,
+          starts_at: startsAt, ends_at: endsAt, updated_at: new Date().toISOString()
+        }
+      });
+      const item = Array.isArray(rows) ? rows[0] : rows;
+      if (!item) return json(res, 404, { error: 'Không tìm thấy sự kiện trong môi trường này.' });
+      await adminAudit(user.id, 'event.update', 'server_event', item.id, { title, starts_at: startsAt, ends_at: endsAt, rewards });
+      return json(res, 200, { ok: true, item });
+    });
+  }
+
+  const adminEventPublishMatch = url.pathname.match(new RegExp('^/api/admin/events/([0-9a-f-]{36})/publish
+    return adminJson(req, res, async () => {
+      const items = await supabaseRestRequest('admin_audit_logs', { select: 'id,admin_id,action,target_type,target_id,details,created_at', order: 'created_at.desc', limit: '100' });
+      return json(res, 200, { ok: true, items: items || [] });
+    });
+  }
+
+
+  // UPO Server Events V1 — isolated by Preview/Production environment.
+  if (req.method === 'GET' && url.pathname === '/api/player/events') {
+    try {
+      const user = await authenticatedSupabaseUser(req);
+      const [rows, claims] = await Promise.all([
+        supabaseRestRequest('upo_server_events', {
+          select: 'id,title,body,event_type,theme_key,banner_emoji,rewards,starts_at,ends_at,is_published,created_at',
+          environment: 'eq.' + UPO_ENVIRONMENT,
+          is_published: 'eq.true',
+          order: 'starts_at.desc',
+          limit: '100'
+        }),
+        supabaseRestRequest('upo_server_event_claims', {
+          select: 'event_id',
+          player_id: 'eq.' + user.id,
+          limit: '1000'
+        })
+      ]);
+      const claimed = new Set((claims || []).map(row => row.event_id));
+      return json(res, 200, {
+        ok: true,
+        environment: UPO_ENVIRONMENT,
+        server_time: new Date().toISOString(),
+        items: (rows || []).map(row => ({ ...row, claimed: claimed.has(row.id) }))
+      });
+    } catch (error) {
+      return json(res, error.status || 500, { error: error.message || 'Không thể tải sự kiện UPO.' });
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/player/events/claim') {
+    try {
+      const user = await authenticatedSupabaseUser(req);
+      if (rateLimited(req, 'player-event-claim', 20, 60_000, user.id)) {
+        return json(res, 429, { error: 'Bạn nhận thưởng sự kiện quá nhanh. Hãy thử lại sau.' });
+      }
+      const body = await readBody(req);
+      const eventId = String(body.event_id || '').trim();
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(eventId)) {
+        return json(res, 400, { error: 'Mã sự kiện không hợp lệ.' });
+      }
+      const claim = await supabaseRestRequest('rpc/claim_server_event_v1', {}, {
+        method: 'POST',
+        body: { p_user_id: user.id, p_event_id: eventId, p_environment: UPO_ENVIRONMENT }
+      });
+      if (!claim || claim.ok !== true) {
+        const code = claim && claim.error || 'event_unavailable';
+        const messages = {
+          already_claimed: 'Tài khoản này đã nhận thưởng sự kiện rồi.',
+          event_unavailable: 'Sự kiện chưa mở, đã kết thúc hoặc không còn khả dụng.'
+        };
+        return json(res, 409, { ok: false, code, error: messages[code] || 'Không thể nhận thưởng sự kiện.' });
+      }
+      return json(res, 200, { ok: true, claim });
+    } catch (error) {
+      return json(res, error.status || 500, { error: error.message || 'Không thể nhận thưởng sự kiện.' });
+    }
+  }
+
+  // UPO Online Directory V1. Isolated from Admin and existing gameplay APIs.
+  if (url.pathname.startsWith('/api/online/')) {
+    try {
+      const user = await authenticatedSupabaseUser(req);
+
+      // Server-authoritative pack opening. The client sends only a pack choice and idempotency key;
+      // card selection, rarity, variant, POWER, price, pity and wallet changes are server controlled.
+      if (req.method === 'GET' && url.pathname === '/api/online/pack-state') {
+        if (!ONLINE_PACK_ENGINE) {
+          return json(res, 503, { error: 'Catalog mở pack Online chưa sẵn sàng trên máy chủ.' });
+        }
+        try {
+          const [states, wallets] = await Promise.all([
+            supabaseRestRequest('upo_online_pack_state', {
+              select: 'pity_legendary,pity_mythic,updated_at',
+              user_id: 'eq.' + user.id,
+              limit: '1'
+            }),
+            supabaseRestRequest('wallets', {
+              select: 'coins,diamonds,premium_tickets,updated_at',
+              player_id: 'eq.' + user.id,
+              limit: '1'
+            })
+          ]);
+          const state = (states || [])[0] || { pity_legendary: 0, pity_mythic: 0 };
+          const wallet = (wallets || [])[0] || null;
+          return json(res, 200, {
+            ok: true,
+            pity: {
+              legendary: Math.max(0, Math.min(19, Number(state.pity_legendary) || 0)),
+              mythic: Math.max(0, Math.min(99, Number(state.pity_mythic) || 0)),
+              updated_at: state.updated_at || null
+            },
+            wallet: wallet ? {
+              coins: Math.max(0, Number(wallet.coins) || 0),
+              diamonds: Math.max(0, Number(wallet.diamonds) || 0),
+              premium_tickets: Math.max(0, Number(wallet.premium_tickets) || 0),
+              updated_at: wallet.updated_at || null
+            } : { coins: 0, diamonds: 0, premium_tickets: 0, updated_at: null },
+            packs: ONLINE_PACK_ENGINE.packs,
+            cards_per_pack: 10,
+            mode: 'server_authoritative'
+          });
+        } catch (error) {
+          if (/upo_online_pack_state|schema cache|relation .* does not exist/i.test(String(error.message || ''))) {
+            return json(res, 503, { error: 'Chưa cài upo_online_pack_opening_v1.sql sau migration kho Online. Ví local vẫn được giữ nguyên.' });
+          }
+          throw error;
+        }
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/online/open-packs') {
+        if (rateLimited(req, 'online-pack-opening', 12, 60_000, user.id)) {
+          return json(res, 429, { error: 'Bạn mở pack Online quá nhanh. Hãy thử lại sau.' });
+        }
+        if (!ONLINE_PACK_ENGINE) {
+          return json(res, 503, { error: 'Catalog mở pack Online chưa sẵn sàng trên máy chủ.' });
+        }
+        const body = await readBody(req);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return json(res, 400, { error: 'Dữ liệu mở pack Online không hợp lệ.' });
+        }
+        const packKey = String(body.pack_key || '');
+        const premium = body.premium === true;
+        const packCount = Number(body.pack_count);
+        const usePremiumTicket = body.use_premium_ticket === true;
+        const idempotencyKey = String(body.idempotency_key || '').trim();
+        const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+        if (!uuidPattern.test(idempotencyKey)) {
+          return json(res, 400, { error: 'Thiếu mã giao dịch mở pack hợp lệ. Hãy gửi idempotency_key dạng UUID.' });
+        }
+        if (!['pokemon','football','meme','basketball','anime_heroes','supercar'].includes(packKey) ||
+            !Number.isInteger(packCount) || ![1,5,10].includes(packCount)) {
+          return json(res, 400, { error: 'Chỉ hỗ trợ 6 pack hiện có và số lượng ×1, ×5 hoặc ×10.' });
+        }
+        if (usePremiumTicket && (!premium || packCount !== 1)) {
+          return json(res, 400, { error: 'Vé Premium chỉ dùng cho một Premium Pack ×1.' });
+        }
+
+        const messages = {
+          insufficient_coins: 'Ví Online không đủ Coins để mở pack này.',
+          insufficient_premium_tickets: 'Ví Online không có đủ Premium Ticket.',
+          idempotency_conflict: 'Mã giao dịch đã được dùng cho một yêu cầu mở pack khác.',
+          invalid_pack_request: 'Yêu cầu mở pack không hợp lệ.',
+          invalid_ticket_request: 'Vé Premium chỉ dùng cho Premium Pack ×1.',
+          invalid_card_results: 'Catalog thẻ máy chủ không hợp lệ; chưa trừ ví.',
+          invalid_card_count: 'Số thẻ trả về không khớp số pack; chưa trừ ví.'
+        };
+
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          try {
+            const states = await supabaseRestRequest('upo_online_pack_state', {
+              select: 'pity_legendary,pity_mythic',
+              user_id: 'eq.' + user.id,
+              limit: '1'
+            });
+            const state = (states || [])[0] || { pity_legendary: 0, pity_mythic: 0 };
+            const pityLegendary = Math.max(0, Math.min(19, Number(state.pity_legendary) || 0));
+            const pityMythic = Math.max(0, Math.min(99, Number(state.pity_mythic) || 0));
+            const opening = ONLINE_PACK_ENGINE.open({
+              packKey,
+              premium,
+              packCount,
+              usePremiumTicket,
+              pityLegendary,
+              pityMythic
+            });
+            const cards = opening.items.map((card) => ({
+              card_instance_id: card.id,
+              card_id: card.cardId,
+              pack_key: card.packKey,
+              rarity: card.rarity,
+              variant: card.variant,
+              base_power: card.basePower,
+              power: card.power,
+              star_level: 1,
+              obtained_via: 'pack',
+              card_data: card
+            }));
+            const result = await supabaseRestRequest('rpc/upo_online_open_packs', {}, {
+              method: 'POST',
+              body: {
+                p_user_id: user.id,
+                p_idempotency_key: idempotencyKey,
+                p_pack_key: packKey,
+                p_is_premium: premium,
+                p_pack_count: packCount,
+                p_use_premium_ticket: usePremiumTicket,
+                p_expected_pity_legendary: pityLegendary,
+                p_expected_pity_mythic: pityMythic,
+                p_pity_legendary_after: opening.pityAfter.legendary,
+                p_pity_mythic_after: opening.pityAfter.mythic,
+                p_cards: cards
+              }
+            });
+            if (result && result.ok === false && result.error === 'pity_state_changed') {
+              continue;
+            }
+            if (!result || result.ok !== true) {
+              const code = result && result.error || 'pack_open_failed';
+              const status = ['insufficient_coins','insufficient_premium_tickets','idempotency_conflict'].includes(code) ? 409 : 400;
+              return json(res, status, {
+                error: messages[code] || 'Máy chủ chưa thể mở pack Online lúc này.',
+                code,
+                coins_required: result && result.coins_required
+              });
+            }
+            return json(res, 200, result);
+          } catch (error) {
+            if (error.code === 'SUPABASE_DATA_API' &&
+                /upo_online_open_packs|upo_online_pack_state|upo_online_cards|schema cache|function/i.test(String(error.message || ''))) {
+              return json(res, 503, { error: 'Chưa cài upo_online_pack_opening_v1.sql sau migration kho Online. Chưa có giao dịch nào được xác nhận.' });
+            }
+            throw error;
+          }
+        }
+        return json(res, 409, { error: 'Trạng thái Pity vừa thay đổi do một lượt mở khác. Hãy thử lại bằng một giao dịch mới.', code: 'pity_state_changed' });
+      }
+
+      // Read-only view of the existing server wallet. This is diagnostic/sync groundwork;
+      // it deliberately does not overwrite the browser save or transfer local balances.
+      if (req.method === 'GET' && url.pathname === '/api/online/wallet') {
+        const wallets = await supabaseRestRequest('wallets', {
+          select: 'coins,diamonds,premium_tickets,updated_at',
+          player_id: 'eq.' + user.id,
+          limit: '1'
+        });
+        const wallet = (wallets || [])[0] || null;
+        return json(res, 200, {
+          ok: true,
+          wallet: wallet ? {
+            coins: Math.max(0, Number(wallet.coins) || 0),
+            diamonds: Math.max(0, Number(wallet.diamonds) || 0),
+            premium_tickets: Math.max(0, Number(wallet.premium_tickets) || 0),
+            updated_at: wallet.updated_at || null
+          } : null,
+          mode: 'read_only',
+          note: 'Ví server hiện có; chưa tự động ghi đè ví trong save trình duyệt.'
+        });
+      }
+
+      // Server-owned reward cards are imported from immutable reward receipts only.
+      // Client-provided collection snapshots are never accepted as inventory evidence.
+      if (req.method === 'POST' && url.pathname === '/api/online/inventory/sync-rewards') {
+        if (rateLimited(req, 'online-inventory-sync', 10, 60_000, user.id)) {
+          return json(res, 429, { error: 'Bạn đồng bộ kho thẻ quá nhanh. Hãy thử lại sau.' });
+        }
+        const receipts = await supabaseRestRequest('player_reward_receipts', {
+          select: 'id,source_type,source_id,card_data,claimed_at',
+          player_id: 'eq.' + user.id,
+          order: 'claimed_at.asc',
+          limit: '1000'
+        });
+        const rows = [];
+        for (const receipt of (receipts || [])) {
+          const card = receipt && receipt.card_data;
+          if (!card || typeof card !== 'object' || Array.isArray(card)) continue;
+          const cardId = cleanText(card.cardId || card.card_id, 100);
+          const packKey = cleanText(card.packKey || card.pack_key, 40);
+          const rarity = cleanText(card.rarity, 24);
+          const variant = ['Normal','Foil','Holographic','Animated','Aurora','Glitch'].includes(card.variant) ? card.variant : 'Normal';
+          const power = Number(card.power ?? card.basePower ?? card.base_power);
+          const starLevel = Number(card.starLevel ?? card.star_level ?? 1);
+          const obtainedVia = receipt.source_type === 'server_gift' ? 'gift' :
+            (receipt.source_type === 'redeem_code' ? 'redeem' : '');
+          if (!obtainedVia || !/^[A-Z]{3}-[0-9]{3}$/.test(cardId) ||
+              !/^(pokemon|football|meme|basketball|anime_heroes|supercar)$/.test(packKey) ||
+              !RARITIES.includes(rarity) || !Number.isInteger(power) || power < 0 || power > 600 ||
+              !Number.isInteger(starLevel) || starLevel < 1 || starLevel > 10) continue;
+          rows.push({
+            user_id: user.id,
+            card_id: cardId,
+            pack_key: packKey,
+            rarity,
+            variant,
+            base_power: Math.max(0, Math.min(600, Math.floor(Number(card.basePower ?? card.base_power ?? power) || 0))),
+            power,
+            star_level: starLevel,
+            obtained_via: obtainedVia,
+            source_reference: obtainedVia + ':' + String(receipt.source_id),
+            acquired_at: receipt.claimed_at || new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            card_data: card
+          });
+        }
+        if (rows.length) {
+          await supabaseRestRequest('upo_online_cards', { on_conflict: 'user_id,obtained_via,source_reference' }, {
+            method: 'POST',
+            prefer: 'resolution=merge-duplicates,return=minimal',
+            body: rows
+          });
+        }
+        const profileRows = await supabaseRestRequest('upo_online_profiles', {
+          select: 'verified_card_count,verified_total_power,verified_inventory_updated_at',
+          user_id: 'eq.' + user.id,
+          limit: '1'
+        });
+        const verified = (profileRows || [])[0] || {
+          verified_card_count: 0, verified_total_power: 0, verified_inventory_updated_at: null
+        };
+        return json(res, 200, { ok: true, imported_receipts: rows.length,
+          card_count: Number(verified.verified_card_count) || 0,
+          total_power: Number(verified.verified_total_power) || 0,
+          verified_inventory_updated_at: verified.verified_inventory_updated_at || null,
+          note: 'Chỉ gồm thẻ quà/redeem và pack Online đã ghi nhận ở máy chủ; pack offline chưa được tính.' });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/online/inventory') {
+        const cards = await supabaseRestRequest('upo_online_cards', {
+          select: 'card_instance_id,card_id,pack_key,rarity,variant,base_power,power,star_level,obtained_via,acquired_at,card_data',
+          user_id: 'eq.' + user.id,
+          order: 'acquired_at.desc',
+          limit: '1000'
+        });
+        return json(res, 200, { ok: true, items: cards || [] });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/online/evolve') {
+        if (rateLimited(req, 'online-evolution', 12, 60_000, user.id)) {
+          return json(res, 429, { error: 'Bạn tiến hóa thẻ Online quá nhanh. Hãy thử lại sau.' });
+        }
+        const body = await readBody(req);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return json(res, 400, { error: 'Dữ liệu tiến hóa không hợp lệ.' });
+        }
+        const cardInstanceId = String(body.card_instance_id || '').trim();
+        const idempotencyKey = String(body.idempotency_key || '').trim();
+        const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+        if (!uuidPattern.test(cardInstanceId)) {
+          return json(res, 400, { error: 'ID thẻ Online không hợp lệ.' });
+        }
+        if (!uuidPattern.test(idempotencyKey)) {
+          return json(res, 400, { error: 'Thiếu mã giao dịch chống trừ xu lặp. Hãy tạo idempotency_key dạng UUID.' });
+        }
+        let result;
+        try {
+          result = await supabaseRestRequest('rpc/upo_online_evolve_card', {}, {
+            method: 'POST',
+            body: {
+              p_user_id: user.id,
+              p_idempotency_key: idempotencyKey,
+              p_card_instance_id: cardInstanceId
+            }
+          });
+        } catch (error) {
+          if (error.code === 'SUPABASE_DATA_API' && /upo_online_evolve_card|schema cache|function/i.test(String(error.message || ''))) {
+            return json(res, 503, { error: 'Chưa cài upo_online_evolution_v1.sql trong Supabase. Hãy cài migration sau upo_online_inventory_v1.sql.' });
+          }
+          throw error;
+        }
+        if (!result || result.ok !== true) {
+          const code = result && result.error;
+          const status = code === 'card_not_found' ? 404 :
+            (['insufficient_duplicates','insufficient_coins','max_evolution','idempotency_conflict','card_locked'].includes(code) ? 409 : 400);
+          const messages = {
+            card_not_found:'Không tìm thấy thẻ Online trong kho của tài khoản này.',
+            card_locked:'Hãy mở khóa thẻ trước khi tiến hóa.',
+            boss_not_evolvable:'Thẻ Boss không thể tiến hóa.',
+            max_evolution:'Thẻ đã đạt cấp tiến hóa tối đa 10★.',
+            unsupported_rarity:'Độ hiếm của thẻ chưa hỗ trợ tiến hóa.',
+            insufficient_duplicates:'Chưa đủ thẻ trùng cùng Card ID và độ hiếm.',
+            insufficient_coins:'Ví Online không đủ Coins để tiến hóa.',
+            idempotency_conflict:'Mã giao dịch đã được dùng cho một yêu cầu khác.'
+          };
+          return json(res, status, {
+            error: messages[code] || 'Máy chủ chưa thể tiến hóa thẻ Online lúc này.',
+            code: code || 'evolution_failed',
+            required: result && result.required,
+            available: result && result.available,
+            coins_required: result && result.coins_required
+          });
+        }
+        return json(res, 200, result);
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/online/profile') {
+        const rows = await supabaseRestRequest('upo_online_profiles', {
+          select: 'user_id,display_name,avatar,frame,equipped_title,total_power,card_count,is_public,updated_at',
+          user_id: 'eq.' + user.id,
+          limit: '1'
+        });
+        return json(res, 200, { ok: true, profile: (rows || [])[0] || null });
+      }
+
+      if (req.method === 'PUT' && url.pathname === '/api/online/profile') {
+        if (rateLimited(req, 'online-profile-save', 20, 60_000, user.id)) {
+          return json(res, 429, { error: 'Bạn cập nhật hồ sơ quá nhanh. Hãy thử lại sau.' });
+        }
+        const body = await readBody(req);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return json(res, 400, { error: 'Dữ liệu hồ sơ không hợp lệ.' });
+        }
+        const displayName = cleanText(body.display_name, 22, 'UPO PLAYER');
+        const avatar = cleanText(body.avatar, 8, '👑');
+        const frame = ['classic', 'gold', 'aurora', 'dongson'].includes(body.frame) ? body.frame : 'classic';
+        const equippedTitle = cleanText(body.equipped_title, 40, 'TÂN BINH');
+        // POWER/card_count are maintained only by the protected inventory trigger.
+        // Never accept browser-supplied totals or overwrite server-calculated aggregates here.
+        const isPublic = body.is_public === true;
+        const saved = await supabaseRestRequest('upo_online_profiles', { on_conflict: 'user_id' }, {
+          method: 'POST',
+          prefer: 'resolution=merge-duplicates,return=representation',
+          body: {
+            user_id: user.id, display_name: displayName, avatar, frame,
+            equipped_title: equippedTitle, is_public: isPublic, updated_at: new Date().toISOString()
+          }
+        });
+        return json(res, 200, { ok: true, profile: (saved || [])[0] || null });
+      }
+
+      if (req.method === 'GET' && (url.pathname === '/api/online/players' || url.pathname === '/api/online/leaderboard')) {
+        if (rateLimited(req, 'online-directory-read', 60, 60_000, user.id)) {
+          return json(res, 429, { error: 'Bạn tải danh sách quá nhanh. Hãy thử lại sau.' });
+        }
+        const leaderboard = url.pathname.endsWith('/leaderboard');
+        const query = {
+          select: 'display_name,avatar,frame,equipped_title,total_power,card_count',
+          is_public: 'eq.true',
+          order: leaderboard ? 'total_power.desc,updated_at.desc' : 'display_name.asc',
+          limit: String(Math.max(1, Math.min(50, Number(url.searchParams.get('limit')) || 30)))
+        };
+        const rawSearch = url.searchParams.get('q') || '';
+        const search = cleanText(rawSearch, 22).replace(/[^\p{L}\p{N} _-]/gu, '');
+        // A non-empty query that contains no searchable characters must not
+        // silently fall back to returning the entire public directory.
+        if (!leaderboard && rawSearch.trim() && !search) {
+          return json(res, 200, { ok: true, items: [], mode: 'directory' });
+        }
+        if (!leaderboard && search) query.display_name = 'ilike.*' + search + '*';
+        const rows = await supabaseRestRequest('upo_online_profiles', query);
+        return json(res, 200, { ok: true, items: rows || [], mode: leaderboard ? 'verified_reward_power' : 'directory' });
+      }
+
+      return json(res, 404, { error: 'Không tìm thấy API Online này.' });
+    } catch (error) {
+      if (error.code === 'SUPABASE_DATA_API') {
+        console.error('[UPO Online] Supabase request failed:', error.message);
+        return json(res, error.status || 502, { error: 'Dịch vụ UPO Online đang gặp sự cố. Hãy thử lại sau.' });
+      }
+      return json(res, error.status || 500, { error: error.message || 'Không thể tải UPO Online.' });
+    }
+  }
+
+  pruneRooms();
+
+  if (req.method === 'GET' && url.pathname === '/api/rooms/public') {
+    if (rateLimited(req, 'pvp-public-list', 40, 60_000)) return json(res, 429, { error: 'Bạn làm mới danh sách quá nhanh. Đợi một chút nhé.' });
+    const list = [...rooms.values()]
+      .filter(r => r.visibility === 'public' && r.status === 'waiting' && r.players[1] === null)
+      .sort((a, b) => b.createdAt - a.createdAt).slice(0, 30)
+      .map(r => ({ code:r.code, roomName:r.roomName, host:r.players[0]?.name || 'Player', players:1, maxPlayers:2, status:r.status, createdAt:r.createdAt }));
+    return json(res, 200, { ok:true, rooms:list });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/coop/rooms/public') {
+    if (rateLimited(req, 'coop-public-list', 40, 60_000)) return json(res, 429, { error: 'Bạn làm mới danh sách quá nhanh. Đợi một chút nhé.' });
+    const list = [...coopRooms.values()]
+      .filter(r => r.visibility === 'public' && r.status !== 'finished' && r.turnCount === 0 && r.players.length < 4)
+      .sort((a, b) => b.createdAt - a.createdAt).slice(0, 30)
+      .map(r => ({ code:r.code, roomName:r.roomName, bossId:r.bossId, bossName:COOP_BOSSES[r.bossId]?.name || 'Boss', bossEmoji:COOP_BOSSES[r.bossId]?.emoji || '🐉', players:r.players.length, maxPlayers:4, status:r.status, createdAt:r.createdAt }));
+    return json(res, 200, { ok:true, rooms:list });
+  }
+
+  try {
+
+  // Player Trading (introduced in 12.0): LAN room, two-sided offer review and double confirmation; 12.3 preserves evolved card metadata.
+  if (req.method === 'POST' && url.pathname === '/api/trades') {
+    if (rateLimited(req, 'trade-create', 8, 60_000)) return json(res, 429, { error:'Bạn tạo phòng giao dịch quá nhanh. Đợi một chút nhé.' });
+    if (tradeRooms.size >= MAX_ROOMS) return json(res, 503, { error:'Server đang có quá nhiều phòng giao dịch.' });
+    const body = await readBody(req); const code = makeCode(); const token = crypto.randomBytes(32).toString('hex'); const now = Date.now();
+    const room = { code, status:'waiting', players:[{token,name:cleanText(body.nickname,16,'Player'),offer:[],confirmed:false},null], createdAt:now, updatedAt:now };
+    tradeRooms.set(code,room); return json(res,201,{ok:true,code,token,state:tradeView(room,token)});
+  }
+  const tradeJoinMatch = url.pathname.match(/^\/api\/trades\/([A-Z0-9]{6})\/join$/i);
+  if (req.method === 'POST' && tradeJoinMatch) {
+    if (rateLimited(req, 'trade-join', 20, 60_000)) return json(res,429,{error:'Bạn tham gia phòng quá nhanh. Đợi một chút nhé.'});
+    const room=tradeRooms.get(tradeJoinMatch[1].toUpperCase()); if(!room)return json(res,404,{error:'Không tìm thấy phòng giao dịch.'});
+    if(room.status!=='waiting'||room.players[1])return json(res,409,{error:'Phòng đã có đủ người hoặc đã kết thúc.'});
+    const body=await readBody(req); const token=crypto.randomBytes(32).toString('hex'); room.players[1]={token,name:cleanText(body.nickname,16,'Player 2'),offer:[],confirmed:false};room.status='trading';room.updatedAt=Date.now();
+    return json(res,200,{ok:true,code:room.code,token,state:tradeView(room,token)});
+  }
+  const tradeStateMatch=url.pathname.match(/^\/api\/trades\/([A-Z0-9]{6})$/i);
+  if(req.method==='GET'&&tradeStateMatch){const room=tradeRooms.get(tradeStateMatch[1].toUpperCase());if(!room)return json(res,404,{error:'Phòng giao dịch không còn tồn tại.'});const token=url.searchParams.get('token');const index=tradePlayerIndex(room,token);if(index<0)return json(res,403,{error:'Mã thành viên không hợp lệ.'});room.updatedAt=Date.now();return json(res,200,tradeView(room,token));}
+  const tradeOfferMatch=url.pathname.match(/^\/api\/trades\/([A-Z0-9]{6})\/offer$/i);
+  if(req.method==='POST'&&tradeOfferMatch){const room=tradeRooms.get(tradeOfferMatch[1].toUpperCase());if(!room)return json(res,404,{error:'Phòng giao dịch không còn tồn tại.'});const body=await readBody(req);const index=tradePlayerIndex(room,body.token);if(index<0)return json(res,403,{error:'Mã thành viên không hợp lệ.'});if(room.status!=='trading')return json(res,409,{error:'Phòng chưa đủ hai người hoặc đã kết thúc.'});room.players[index].offer=sanitizeTradeOffer(body.offer);room.players.forEach(p=>{if(p)p.confirmed=false;});room.updatedAt=Date.now();return json(res,200,{ok:true,state:tradeView(room,body.token)});}
+  const tradeConfirmMatch=url.pathname.match(/^\/api\/trades\/([A-Z0-9]{6})\/confirm$/i);
+  if(req.method==='POST'&&tradeConfirmMatch){const room=tradeRooms.get(tradeConfirmMatch[1].toUpperCase());if(!room)return json(res,404,{error:'Phòng giao dịch không còn tồn tại.'});const body=await readBody(req);const index=tradePlayerIndex(room,body.token);if(index<0)return json(res,403,{error:'Mã thành viên không hợp lệ.'});if(room.status!=='trading')return json(res,409,{error:'Giao dịch không còn ở trạng thái chờ xác nhận.'});if(room.players.some(p=>!p||!p.offer.length))return json(res,409,{error:'Cả hai bên phải gửi đề nghị trước khi xác nhận.'});room.players[index].confirmed=true;room.updatedAt=Date.now();if(room.players.every(p=>p.confirmed)){room.status='completed';room.completedAt=Date.now();}return json(res,200,{ok:true,state:tradeView(room,body.token)});}
+  const tradeCancelMatch=url.pathname.match(/^\/api\/trades\/([A-Z0-9]{6})\/cancel$/i);
+  if(req.method==='POST'&&tradeCancelMatch){const room=tradeRooms.get(tradeCancelMatch[1].toUpperCase());if(!room)return json(res,200,{ok:true});const body=await readBody(req);const index=tradePlayerIndex(room,body.token);if(index<0)return json(res,403,{error:'Mã thành viên không hợp lệ.'});if(room.status==='completed')return json(res,409,{error:'Giao dịch đã hoàn tất, không thể hủy.'});room.status='cancelled';room.updatedAt=Date.now();return json(res,200,{ok:true,state:tradeView(room,body.token)});}
+
+  // Tournament Hub: server-authoritative registration, brackets and two-sided result confirmation.
+  if (req.method === 'GET' && url.pathname === '/api/tournaments/public') {
+    if (rateLimited(req, 'tournament-public', 30, 60_000)) return json(res, 429, { error: 'Làm mới danh sách giải quá nhanh. Chờ một chút nhé.' });
+    const list = [...tournaments.values()].filter(t => t.visibility === 'public' && t.status === 'registration' && t.entrants.length < t.capacity)
+      .sort((a,b) => b.createdAt - a.createdAt).slice(0, 40)
+      .map(t => ({ code:t.code, name:t.name, format:t.format, playerCount:t.entrants.length, capacity:t.capacity, competitorCount:t.format === 'solo' ? t.entrants.length : t.teams.length, maxCompetitors:t.format === 'solo' ? t.capacity : t.capacity/2, hostName:t.hostName, status:t.status }));
+    return json(res, 200, { ok:true, tournaments:list });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/tournaments') {
+    if (rateLimited(req, 'tournament-create', 6, 60_000)) return json(res, 429, { error: 'Bạn tạo giải quá nhanh. Đợi một chút nhé.' });
+    if (tournaments.size >= 200) return json(res, 503, { error: 'Máy chủ đã có quá nhiều giải. Thử lại sau.' });
+    const body = await readBody(req);
+    const format = body.format === 'duo' ? 'duo' : 'solo';
+    const visibility = body.visibility === 'public' ? 'public' : 'private';
+    const name = cleanText(body.name, 40, 'Ultimate Cup');
+    const hostName = cleanText(body.nickname, 16, 'Host');
+    const code = makeCode();
+    const hostToken = crypto.randomBytes(32).toString('hex');
+    const hostEntrantId = crypto.randomBytes(8).toString('hex');
+    const now = Date.now();
+    const entrant = { id:hostEntrantId, token:hostToken, name:hostName, teamId:null, createdAt:now };
+    const tournament = { code, name, format, visibility, capacity:16, hostName, hostToken, hostEntrantId, entrants:[entrant], teams:[], status:'registration', rounds:[], championId:null, createdAt:now, updatedAt:now };
+    let teamInviteCode = null;
+    if (format === 'duo') {
+      const team = { id:crypto.randomBytes(8).toString('hex'), name:cleanText(body.teamName, 24, `${hostName} Team`), inviteCode:makeInviteCode(tournament), memberIds:[hostEntrantId] };
+      entrant.teamId = team.id; tournament.teams.push(team); teamInviteCode = team.inviteCode;
+    }
+    tournaments.set(code, tournament); persistTournament(tournament);
+    return json(res, 201, { ok:true, code, token:hostToken, teamInviteCode, state:tournamentView(tournament, hostToken) });
+  }
+
+  const tournamentJoinMatch = url.pathname.match(/^\/api\/tournaments\/([A-Z0-9]{6})\/join$/i);
+  if (req.method === 'POST' && tournamentJoinMatch) {
+    if (rateLimited(req, 'tournament-join', 25, 60_000)) return json(res, 429, { error: 'Bạn tham gia giải quá nhanh. Chờ một chút nhé.' });
+    const tournament = tournaments.get(tournamentJoinMatch[1].toUpperCase());
+    if (!tournament) return json(res, 404, { error: 'Không tìm thấy giải đấu.' });
+    if (tournament.status !== 'registration') return json(res, 409, { error: 'Giải đã khóa đăng ký hoặc bắt đầu.' });
+    if (tournament.entrants.length >= tournament.capacity) return json(res, 409, { error: 'Giải đã đủ 16 người.' });
+    const body = await readBody(req);
+    const token = crypto.randomBytes(32).toString('hex');
+    const id = crypto.randomBytes(8).toString('hex');
+    const now = Date.now();
+    const entrant = { id, token, name:cleanText(body.nickname, 16, `Player ${tournament.entrants.length + 1}`), teamId:null, createdAt:now };
+    let teamInviteCode = null;
+    if (tournament.format === 'solo') {
+      if (body.teamInviteCode) return json(res, 400, { error: 'Giải Solo không dùng mã đội.' });
+    } else {
+      const invite = String(body.teamInviteCode || '').trim().toUpperCase();
+      if (invite) {
+        const team = tournament.teams.find(t => t.inviteCode === invite);
+        if (!team) return json(res, 404, { error: 'Không tìm thấy mã đội.' });
+        if (team.memberIds.length >= 2) return json(res, 409, { error: 'Đội này đã đủ 2 thành viên.' });
+        team.memberIds.push(id); entrant.teamId = team.id;
+      } else {
+        if (tournament.teams.length >= tournament.capacity / 2) return json(res, 409, { error: 'Giải đã đủ 8 đội.' });
+        const team = { id:crypto.randomBytes(8).toString('hex'), name:cleanText(body.teamName, 24, `${entrant.name} Team`), inviteCode:makeInviteCode(tournament), memberIds:[id] };
+        entrant.teamId = team.id; tournament.teams.push(team); teamInviteCode = team.inviteCode;
+      }
+    }
+    tournament.entrants.push(entrant); persistTournament(tournament);
+    return json(res, 201, { ok:true, code:tournament.code, token, teamInviteCode, state:tournamentView(tournament, token) });
+  }
+
+  const tournamentStateMatch = url.pathname.match(/^\/api\/tournaments\/([A-Z0-9]{6})$/i);
+  if (req.method === 'GET' && tournamentStateMatch) {
+    const tournament = tournaments.get(tournamentStateMatch[1].toUpperCase());
+    if (!tournament) return json(res, 404, { error: 'Giải đấu không còn tồn tại.' });
+    const token = url.searchParams.get('token') || '';
+    if (tournament.visibility !== 'public' && tournamentPlayerIndex(tournament, token) < 0) return json(res, 403, { error: 'Giải riêng tư cần mã tham gia hợp lệ.' });
+    return json(res, 200, tournamentView(tournament, token));
+  }
+
+  const tournamentStartMatch = url.pathname.match(/^\/api\/tournaments\/([A-Z0-9]{6})\/start$/i);
+  if (req.method === 'POST' && tournamentStartMatch) {
+    const tournament = tournaments.get(tournamentStartMatch[1].toUpperCase());
+    if (!tournament) return json(res, 404, { error: 'Không tìm thấy giải đấu.' });
+    const body = await readBody(req);
+    if (typeof body.hostToken !== 'string' || body.hostToken !== tournament.hostToken) return json(res, 403, { error: 'Chỉ chủ giải mới được bắt đầu.' });
+    if (tournament.status !== 'registration') return json(res, 409, { error: 'Giải đã bắt đầu hoặc kết thúc.' });
+    if (tournament.entrants.length < 2) return json(res, 409, { error: 'Cần ít nhất 2 người tham gia.' });
+    if (tournament.format === 'duo' && (tournament.teams.length < 2 || tournament.teams.some(team => team.memberIds.length !== 2))) return json(res, 409, { error: 'Mỗi đội phải đủ 2 thành viên và cần ít nhất 2 đội.' });
+    buildTournamentBracket(tournament); persistTournament(tournament);
+    return json(res, 200, tournamentView(tournament, body.hostToken));
+  }
+
+  const tournamentReportMatch = url.pathname.match(/^\/api\/tournaments\/([A-Z0-9]{6})\/matches\/([A-Z0-9]+)\/report$/i);
+  if (req.method === 'POST' && tournamentReportMatch) {
+    if (rateLimited(req, 'tournament-report', 20, 60_000)) return json(res, 429, { error: 'Gửi kết quả quá nhanh.' });
+    const tournament = tournaments.get(tournamentReportMatch[1].toUpperCase());
+    if (!tournament) return json(res, 404, { error: 'Không tìm thấy giải.' });
+    const body = await readBody(req);
+    const entrantIndex = tournamentPlayerIndex(tournament, body.token);
+    if (entrantIndex < 0) return json(res, 403, { error: 'Token người chơi không hợp lệ.' });
+    const entrant = tournament.entrants[entrantIndex];
+    const match = tournamentMatchForReport(tournament, tournamentReportMatch[2].toUpperCase());
+    if (!match) return json(res, 404, { error: 'Không tìm thấy trận đấu.' });
+    if (!['pending', 'reporting'].includes(match.status)) return json(res, 409, { error: 'Trận này không nhận báo kết quả nữa.' });
+    const competitorId = tournament.format === 'solo' ? entrant.id : entrant.teamId;
+    const sideIndex = match.sides.indexOf(competitorId);
+    if (sideIndex < 0) return json(res, 403, { error: 'Bạn không thuộc hai bên của trận này.' });
+    if (tournament.format === 'duo') {
+      const team = tournament.teams.find(x => x.id === entrant.teamId);
+      if (!team || team.memberIds[0] !== entrant.id) return json(res, 403, { error: 'Chỉ đội trưởng được xác nhận kết quả ở bản 10.0.0.' });
+    }
+    const winnerSide = Number(body.winnerSide);
+    if (![0,1].includes(winnerSide)) return json(res, 400, { error: 'Chọn bên thắng hợp lệ.' });
+    if (match.reports[sideIndex] !== null) return json(res, 409, { error: 'Bên của bạn đã gửi xác nhận.' });
+    match.reports[sideIndex] = winnerSide;
+    if (match.reports[0] !== null && match.reports[1] !== null) {
+      if (match.reports[0] === match.reports[1]) {
+        match.status = 'complete'; match.winnerId = match.sides[winnerSide]; match.confirmedAt = Date.now();
+      } else {
+        match.status = 'disputed';
+      }
+    } else match.status = 'reporting';
+    tournament.logs = tournament.logs || [];
+    tournament.logs.push({ at:Date.now(), message:`${entrant.name} đã gửi xác nhận kết quả trận ${match.id}.` });
+    propagateTournament(tournament); persistTournament(tournament);
+    return json(res, 200, tournamentView(tournament, body.token));
+  }
+
+  const tournamentResolveMatch = url.pathname.match(/^\/api\/tournaments\/([A-Z0-9]{6})\/matches\/([A-Z0-9]+)\/resolve$/i);
+  if (req.method === 'POST' && tournamentResolveMatch) {
+    const tournament = tournaments.get(tournamentResolveMatch[1].toUpperCase());
+    if (!tournament) return json(res, 404, { error: 'Không tìm thấy giải.' });
+    const body = await readBody(req);
+    if (typeof body.hostToken !== 'string' || body.hostToken !== tournament.hostToken) return json(res, 403, { error: 'Chỉ chủ giải mới được xử lý tranh chấp.' });
+    const match = tournamentMatchForReport(tournament, tournamentResolveMatch[2].toUpperCase());
+    if (!match || match.status !== 'disputed') return json(res, 409, { error: 'Trận không ở trạng thái tranh chấp.' });
+    const winnerSide = Number(body.winnerSide);
+    if (![0,1].includes(winnerSide) || !match.sides[winnerSide]) return json(res, 400, { error: 'Chọn bên thắng hợp lệ.' });
+    match.status = 'complete'; match.winnerId = match.sides[winnerSide]; match.resolvedByHost = true; match.confirmedAt = Date.now();
+    propagateTournament(tournament); persistTournament(tournament);
+    return json(res, 200, tournamentView(tournament, body.hostToken));
+  }
+
+    if (req.method === 'POST' && url.pathname === '/api/rooms') {
+      if (rateLimited(req, 'pvp-create', 10, 60_000)) return json(res, 429, { error: 'Tạo phòng quá nhanh. Đợi một phút rồi thử lại.' });
+      if (rooms.size >= MAX_ROOMS) return json(res, 503, { error: 'Máy chủ đang có quá nhiều phòng. Thử lại sau.' });
+      const body = await readBody(req);
+      const deck = parseDeck(body.deck);
+      const code = makeCode();
+      const token = crypto.randomBytes(32).toString('hex');
+      const now = Date.now();
+      const player = { token, name: cleanText(body.nickname, 16, 'Player 1'), deck, lastSeen: now, lastActionAt: 0 };
+      const room = {
+        code, visibility: body.visibility === 'public' ? 'public' : 'private',
+        roomName: cleanText(body.roomName, 32, `${player.name} · PvP`),
+        players: [player, null], status: 'waiting', turn: 0, turnNumber: 1,
+        hp: [100, 100], shields: [0, 0], used: [[], []], winnerIndex: null, resultReason: '',
+        logs: [{ at: now, message: `${player.name} đã tạo phòng. Đang chờ người chơi thứ hai...` }],
+        createdAt: now, updatedAt: now
+      };
+      rooms.set(code, room);
+      return json(res, 201, { ok: true, code, token, state: viewFor(room, 0) });
+    }
+
+    const joinMatch = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/join$/i);
+    if (req.method === 'POST' && joinMatch) {
+      if (rateLimited(req, 'pvp-join', 18, 60_000)) return json(res, 429, { error: 'Bạn thử mã phòng quá nhiều lần. Đợi một phút rồi thử lại.' });
+      const code = joinMatch[1].toUpperCase();
+      const room = rooms.get(code);
+      if (!room) return json(res, 404, { error: 'Không tìm thấy phòng. Kiểm tra lại mã phòng.' });
+      if (room.players[1]) return json(res, 409, { error: 'Phòng đã đủ hai người chơi.' });
+      const body = await readBody(req);
+      const deck = parseDeck(body.deck);
+      const token = crypto.randomBytes(32).toString('hex');
+      const now = Date.now();
+      const player = { token, name: cleanText(body.nickname, 16, 'Player 2'), deck, lastSeen: now, lastActionAt: 0 };
+      room.players[1] = player;
+      room.status = 'battle';
+      room.turn = 0;
+      room.turnNumber = 1;
+      room.updatedAt = now;
+      room.logs.push({ at: now, message: `${player.name} đã tham gia! Trận PvP bắt đầu. ${room.players[0].name} đi trước.` });
+      return json(res, 200, { ok: true, code, token, state: viewFor(room, 1) });
+    }
+
+    const roomMatch = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})$/i);
+    if (req.method === 'GET' && roomMatch) {
+      const room = rooms.get(roomMatch[1].toUpperCase());
+      if (!room) return json(res, 404, { error: 'Phòng không còn tồn tại hoặc đã hết hạn.' });
+      const token = url.searchParams.get('token');
+      const playerIndex = getPlayer(room, token);
+      if (playerIndex < 0) return json(res, 403, { error: 'Mã kết nối không hợp lệ.' });
+      room.players[playerIndex].lastSeen = Date.now();
+      room.updatedAt = Date.now();
+      return json(res, 200, viewFor(room, playerIndex));
+    }
+
+    const attackMatch = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/attack$/i);
+    if (req.method === 'POST' && attackMatch) {
+      const room = rooms.get(attackMatch[1].toUpperCase());
+      if (!room) return json(res, 404, { error: 'Phòng không còn tồn tại.' });
+      const body = await readBody(req);
+      const playerIndex = getPlayer(room, body.token);
+      if (playerIndex < 0) return json(res, 403, { error: 'Mã kết nối không hợp lệ.' });
+      const player = room.players[playerIndex];
+      const now = Date.now();
+      if (now - player.lastActionAt < 350) return json(res, 429, { error: 'Bạn thao tác quá nhanh. Thử lại nhé.' });
+      if (room.status !== 'battle') return json(res, 409, { error: 'Trận đấu chưa sẵn sàng hoặc đã kết thúc.' });
+      if (room.turn !== playerIndex) return json(res, 409, { error: 'Chưa đến lượt của bạn.' });
+      const cardIndex = Number(body.cardIndex);
+      if (!Number.isInteger(cardIndex) || cardIndex < 0 || cardIndex >= player.deck.length) return json(res, 400, { error: 'Lựa chọn thẻ không hợp lệ.' });
+      if (room.used[playerIndex].includes(cardIndex)) return json(res, 409, { error: 'Thẻ này đã được sử dụng.' });
+
+      const card = player.deck[cardIndex];
+      const opponentIndex = 1 - playerIndex;
+      const skills = {
+        Common:    { name: 'Đòn cơ bản', bonus: 0 },
+        Uncommon: { name: 'Tăng tốc', bonus: 2 },
+        Rare:      { name: 'Xuyên giáp', bonus: 4 },
+        Epic:      { name: 'Khiên năng lượng', shield: 12 },
+        Legendary: { name: 'Bạo kích', bonus: 8 },
+        Mythic:    { name: 'Hút sinh lực', lifesteal: 0.25 },
+        Divine:    { name: 'Chúc phúc', heal: 14 },
+        Boss:      { name: 'Uy áp Titan', bonus: 12, shield: 10 },
+        Secret:       { name: 'Phá vỡ thực tại', bonus: 10, shield: 8 },
+        Celestival:   { name: 'Thiên quang', bonus: 12, shield: 10 },
+        Transcendent:{ name: 'Siêu việt', bonus: 15, shield: 12 },
+        Limited:      { name: 'Hợp thể giới hạn', bonus: 18, shield: 16, heal: 8 }
+      };
+      const skill = skills[card.rarity] || skills.Common;
+      const packSkills = {
+        'POKÉMON': { name:'Elemental Surge', bonus:4 }, 'FOOTBALL': { name:'Clutch Finish', bonus:5, heal:2 },
+        'MEME': { name:'Chaos Guard', shield:4 }, 'BASKETBALL': { name:'Slam Dunk', bonus:4 },
+        'ANIME HEROES': { name:'Awakening Pulse', bonus:4, heal:2 }, 'SUPERCAR': { name:'Nitro Drive', bonus:5 }
+      };
+      const packSkill = packSkills[String(card.pack || '').toUpperCase()] || { name:'Signature Skill', bonus:0 };
+      const starLevel = Math.max(1, Math.min(10, Number(card.starLevel) || 1));
+      const awakeningBonus = Math.max(0, starLevel - 5) * 2;
+      const damage = Math.max(8, Math.min(70, Math.round(card.power * 0.12) + crypto.randomInt(4, 9) + (skill.bonus || 0) + (packSkill.bonus || 0) + awakeningBonus));
+      const absorbed = Math.min(room.shields[opponentIndex], damage);
+      room.shields[opponentIndex] -= absorbed;
+      const hpDamage = damage - absorbed;
+      room.hp[opponentIndex] = Math.max(0, room.hp[opponentIndex] - hpDamage);
+      let effects = [];
+      const shieldGain = (skill.shield || 0) + (packSkill.shield || 0) + (starLevel >= 8 ? 4 : 0);
+      if (shieldGain) {
+        room.shields[playerIndex] = Math.min(30, room.shields[playerIndex] + shieldGain);
+        effects.push(`nhận ${shieldGain} khiên`);
+      }
+      const healGain = (skill.heal || 0) + (packSkill.heal || 0) + (starLevel >= 10 ? 5 : 0);
+      if (healGain) {
+        const before = room.hp[playerIndex];
+        room.hp[playerIndex] = Math.min(100, before + healGain);
+        if (room.hp[playerIndex] > before) effects.push(`hồi ${room.hp[playerIndex] - before} HP`);
+      }
+      if (skill.lifesteal) {
+        const heal = Math.min(12, Math.floor(hpDamage * skill.lifesteal));
+        const before = room.hp[playerIndex];
+        room.hp[playerIndex] = Math.min(100, before + heal);
+        if (room.hp[playerIndex] > before) effects.push(`hút ${room.hp[playerIndex] - before} HP`);
+      }
+      room.used[playerIndex].push(cardIndex);
+      room.turnNumber += 1;
+      player.lastActionAt = now;
+      room.updatedAt = now;
+      const blockText = absorbed ? ` khiên đỡ ${absorbed}` : '';
+      const effectText = effects.length ? ` · ${effects.join(', ')}` : '';
+      room.logs.push({ at: now, message: `${player.name} dùng ${card.emoji} ${card.name} · ${skill.name} + ${packSkill.name} · ${starLevel}★: ${damage} sát thương (${hpDamage} HP${blockText})${effectText}.` });
+      finishIfNeeded(room);
+      if (room.status === 'battle') {
+        const next = 1 - playerIndex;
+        const nextExhausted = room.used[next].length >= room.players[next].deck.length;
+        const currentExhausted = room.used[playerIndex].length >= player.deck.length;
+        room.turn = nextExhausted && !currentExhausted ? playerIndex : next;
+        if (nextExhausted && currentExhausted) finishIfNeeded(room);
+      }
+      return json(res, 200, viewFor(room, playerIndex));
+    }
+
+    const reactionMatch = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/reaction$/i);
+    if (req.method === 'POST' && reactionMatch) {
+      const room = rooms.get(reactionMatch[1].toUpperCase());
+      if (!room) return json(res, 404, { error: 'Phòng không còn tồn tại.' });
+      const body = await readBody(req);
+      const playerIndex = getPlayer(room, body.token);
+      if (playerIndex < 0) return json(res, 403, { error: 'Mã kết nối không hợp lệ.' });
+      const player = room.players[playerIndex];
+      const now = Date.now();
+      if (!REACTIONS.has(body.reaction)) return json(res, 400, { error: 'Biểu cảm không hợp lệ.' });
+      if (now - (player.lastReactionAt || 0) < 900) return json(res, 429, { error: 'Chờ một chút trước khi gửi biểu cảm tiếp theo.' });
+      if (room.status === 'finished') return json(res, 409, { error: 'Trận đấu đã kết thúc.' });
+      player.lastReactionAt = now;
+      player.lastSeen = now;
+      room.updatedAt = now;
+      room.logs.push({ at: now, message: `${player.name}: ${body.reaction}` });
+      room.logs = room.logs.slice(-40);
+      return json(res, 200, viewFor(room, playerIndex));
+    }
+
+    const leaveMatch = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/leave$/i);
+    if (req.method === 'POST' && leaveMatch) {
+      const room = rooms.get(leaveMatch[1].toUpperCase());
+      if (!room) return json(res, 200, { ok: true });
+      const body = await readBody(req);
+      const playerIndex = getPlayer(room, body.token);
+      if (playerIndex < 0) return json(res, 403, { error: 'Mã kết nối không hợp lệ.' });
+      const opponentIndex = 1 - playerIndex;
+      if (room.players[opponentIndex] && room.status === 'battle') {
+        room.status = 'finished';
+        room.winnerIndex = opponentIndex;
+        room.resultReason = 'Một người chơi đã rời phòng';
+        room.logs.push({ at: Date.now(), message: `${room.players[playerIndex].name} đã rời phòng. ${room.players[opponentIndex].name} thắng trận.` });
+      } else {
+        rooms.delete(room.code);
+      }
+      return json(res, 200, { ok: true });
+    }
+
+    // CO-OP PvE: shared boss HP; 2-4 players bring up to three cards each.
+    if (req.method === 'POST' && url.pathname === '/api/coop/rooms') {
+      if (rateLimited(req, 'coop-create', 10, 60_000)) return json(res, 429, { error: 'Tạo party quá nhanh. Đợi một phút rồi thử lại.' });
+      if (coopRooms.size >= MAX_ROOMS) return json(res, 503, { error: 'Máy chủ đang có quá nhiều party.' });
+      const body = await readBody(req);
+      const boss = COOP_BOSSES[body.bossId];
+      if (!boss) return json(res, 400, { error: 'Boss Co-op không hợp lệ.' });
+      const deck = parseCoopDeck(body.deck);
+      const code = makeCode();
+      const token = crypto.randomBytes(32).toString('hex');
+      const now = Date.now();
+      const player = { token, name: cleanText(body.nickname, 16, 'Player'), deck, hp: 120, used: [], damage: 0, lastSeen: now, lastActionAt: 0, left: false };
+      const room = { code, visibility: body.visibility === 'public' ? 'public' : 'private', roomName: cleanText(body.roomName, 32, `${player.name} · Co-op`), bossId: boss.id, bossHp: boss.hp, maxHp: boss.hp, players: [player], status: 'waiting', victory: false, turnCount: 0, logs: [{ at: now, message: `${player.name} đã tạo party săn ${boss.name}. Đang chờ đồng đội...` }], createdAt: now, updatedAt: now };
+      coopRooms.set(code, room);
+      return json(res, 201, { ok: true, code, token, state: coopViewFor(room, 0) });
+    }
+
+    const coopJoinMatch = url.pathname.match(/^\/api\/coop\/rooms\/([A-Z0-9]{6})\/join$/i);
+    if (req.method === 'POST' && coopJoinMatch) {
+      if (rateLimited(req, 'coop-join', 24, 60_000)) return json(res, 429, { error: 'Bạn thử tham gia quá nhiều lần. Đợi một phút rồi thử lại.' });
+      const code = coopJoinMatch[1].toUpperCase();
+      const room = coopRooms.get(code);
+      if (!room) return json(res, 404, { error: 'Không tìm thấy party Co-op.' });
+      if (room.status === 'finished' || room.turnCount > 0 || room.players.length >= 4) return json(res, 409, { error: 'Party đã bắt đầu tấn công hoặc đủ 4 người.' });
+      const body = await readBody(req);
+      const deck = parseCoopDeck(body.deck);
+      const token = crypto.randomBytes(32).toString('hex');
+      const now = Date.now();
+      const player = { token, name: cleanText(body.nickname, 16, `Player ${room.players.length + 1}`), deck, hp: 120, used: [], damage: 0, lastSeen: now, lastActionAt: 0, left: false };
+      room.players.push(player);
+      room.updatedAt = now;
+      room.logs.push({ at: now, message: `${player.name} đã nhập party! (${room.players.length}/4)` });
+      if (room.players.length >= 2) { room.status = 'battle'; room.logs.push({ at: now, message: '🤝 Đủ đồng đội! Bắt đầu săn Boss!' }); }
+      return json(res, 200, { ok: true, code, token, state: coopViewFor(room, room.players.length - 1) });
+    }
+
+    const coopRoomMatch = url.pathname.match(/^\/api\/coop\/rooms\/([A-Z0-9]{6})$/i);
+    if (req.method === 'GET' && coopRoomMatch) {
+      const room = coopRooms.get(coopRoomMatch[1].toUpperCase());
+      if (!room) return json(res, 404, { error: 'Party không còn tồn tại hoặc đã hết hạn.' });
+      const token = url.searchParams.get('token');
+      const playerIndex = coopPlayerIndex(room, token);
+      if (playerIndex < 0) return json(res, 403, { error: 'Mã thành viên không hợp lệ.' });
+      room.players[playerIndex].lastSeen = Date.now(); room.updatedAt = Date.now();
+      return json(res, 200, coopViewFor(room, playerIndex));
+    }
+
+    const coopAttackMatch = url.pathname.match(/^\/api\/coop\/rooms\/([A-Z0-9]{6})\/attack$/i);
+    if (req.method === 'POST' && coopAttackMatch) {
+      const room = coopRooms.get(coopAttackMatch[1].toUpperCase());
+      if (!room) return json(res, 404, { error: 'Party không còn tồn tại.' });
+      const body = await readBody(req);
+      const playerIndex = coopPlayerIndex(room, body.token);
+      if (playerIndex < 0) return json(res, 403, { error: 'Mã thành viên không hợp lệ.' });
+      const player = room.players[playerIndex];
+      const now = Date.now();
+      if (room.status !== 'battle') return json(res, 409, { error: 'Cần ít nhất 2 người để bắt đầu và party chưa ở trạng thái chiến đấu.' });
+      if (player.left || player.hp <= 0) return json(res, 409, { error: 'Nhân vật của bạn đã rời trận hoặc hết HP.' });
+      if (now - player.lastActionAt < 350) return json(res, 429, { error: 'Chờ một chút trước đòn đánh tiếp theo.' });
+      const cardIndex = Number(body.cardIndex);
+      if (!Number.isInteger(cardIndex) || cardIndex < 0 || cardIndex >= player.deck.length) return json(res, 400, { error: 'Lựa chọn thẻ không hợp lệ.' });
+      if (player.used.includes(cardIndex)) return json(res, 409, { error: 'Thẻ này đã được dùng trong chuyến farm.' });
+      const card = player.deck[cardIndex];
+      const boss = COOP_BOSSES[room.bossId];
+      room.turnCount += 1;
+      const packSkills = {
+        'POKÉMON': { name:'Elemental Surge', bonus:12 }, 'FOOTBALL': { name:'Clutch Finish', bonus:18 },
+        'MEME': { name:'Chaos Guard', bonus:14 }, 'BASKETBALL': { name:'Slam Dunk', bonus:20 },
+        'ANIME HEROES': { name:'Awakening Pulse', bonus:16, heal:6 }, 'SUPERCAR': { name:'Nitro Drive', bonus:22 }
+      };
+      const packSkill = packSkills[String(card.pack || '').toUpperCase()] || { name:'Signature Skill', bonus:0 };
+      const raritySkills = {
+        Common:{name:'Đòn cơ bản',bonus:0}, Uncommon:{name:'Tăng tốc',bonus:3},
+        Rare:{name:'Xuyên giáp',bonus:6}, Epic:{name:'Khiên năng lượng',bonus:5,heal:2},
+        Legendary:{name:'Bạo kích',bonus:9}, Mythic:{name:'Hút sinh lực',bonus:8,heal:3},
+        Divine:{name:'Chúc phúc',bonus:8,heal:8}, Boss:{name:'Uy áp Titan',bonus:10,heal:3},
+        Secret:{name:'Phá vỡ thực tại',bonus:12}, Celestival:{name:'Thiên quang',bonus:14,heal:4},
+        Transcendent:{name:'Siêu việt',bonus:18,heal:5}, Limited:{name:'Hợp thể giới hạn',bonus:22,heal:8}
+      };
+      const raritySkill = raritySkills[card.rarity] || raritySkills.Common;
+      const starLevel = Math.max(1, Math.min(10, Number(card.starLevel) || 1));
+      const awakenMultiplier = 1 + Math.min(0.15, Math.max(0, starLevel - 5) * 0.03);
+      let damage = Math.max(25, Math.round((card.power * 1.5 + crypto.randomInt(20, 46) + (packSkill.bonus || 0) + (raritySkill.bonus || 0)) * awakenMultiplier));
+      let special = `${raritySkill.name} + ${packSkill.name}${starLevel >= 10 ? ' · Ultimate Skill' : starLevel >= 8 ? ' · Aura' : starLevel >= 6 ? ' · Awakened' : ''}`;
+      if (boss.id === 'pokemon' && room.turnCount % 3 === 0) { damage = Math.floor(damage * 0.8); special += ' · Long Giáp giảm 20% sát thương.'; }
+      if (boss.id === 'meme' && crypto.randomInt(100) < 20) { damage = Math.floor(damage * 0.55); special += ' · Meme RNG làm đòn đánh chệch hướng!'; }
+      if (boss.id === 'anime_heroes' && room.turnCount % 3 === 0) { damage = Math.floor(damage * 0.72); special += ' · Void Shield hấp thụ 28% sát thương!'; }
+      room.bossHp = Math.max(0, room.bossHp - damage);
+      const skillHeal = (packSkill.heal || 0) + (raritySkill.heal || 0);
+      if (skillHeal) { const healed = Math.min(skillHeal, 100 - player.hp); player.hp += healed; if (healed > 0) special += ` · hồi ${healed} HP`; }
+      if (starLevel >= 10) { const healed = Math.min(5, 100 - player.hp); player.hp += healed; if (healed > 0) special += ` · Ultimate hồi ${healed} HP`; }
+      player.used.push(cardIndex); player.damage += damage; player.lastActionAt = now; player.lastSeen = now;
+      room.logs.push({ at: now, message: `${player.name} dùng ${card.emoji} ${card.name} (${card.rarity}) gây ${damage} sát thương.${special ? ' ' + special : ''}` });
+      if (room.bossHp <= 0) {
+        room.status = 'finished'; room.victory = true;
+        room.logs.push({ at: now, message: `🏆 CẢ ĐỘI ĐÃ HẠ ${boss.name}! Tất cả thành viên trong party nhận thưởng.` });
+      } else {
+        const nitroOverdrive = boss.id === 'supercar' && room.turnCount % 4 === 0;
+        let retaliation = crypto.randomInt(12, 23) + (boss.id === 'football' && room.turnCount % 2 === 0 ? 7 : 0) + (boss.id === 'basketball' ? Math.floor(room.turnCount / 3) * 2 : 0) + (nitroOverdrive ? 12 : 0);
+        player.hp = Math.max(0, player.hp - retaliation);
+        const retaliationNote = nitroOverdrive ? ' · Nitro Overdrive tăng thêm 12 sát thương!' : '';
+        room.logs.push({ at: now, message: `${boss.name} phản công ${player.name}, gây ${retaliation} sát thương.${retaliationNote} ${player.name} còn ${player.hp} HP.` });
+        const allUnable = room.players.every(p => p.left || p.hp <= 0 || p.used.length >= p.deck.length);
+        if (allUnable) { room.status = 'finished'; room.victory = false; room.logs.push({ at: now, message: '💥 Cả đội đã cạn HP hoặc hết thẻ. Boss trụ vững lần này.' }); }
+      }
+      room.logs = room.logs.slice(-60); room.updatedAt = now;
+      return json(res, 200, coopViewFor(room, playerIndex));
+    }
+
+    const coopLeaveMatch = url.pathname.match(/^\/api\/coop\/rooms\/([A-Z0-9]{6})\/leave$/i);
+    if (req.method === 'POST' && coopLeaveMatch) {
+      const room = coopRooms.get(coopLeaveMatch[1].toUpperCase());
+      if (!room) return json(res, 200, { ok: true });
+      const body = await readBody(req);
+      const playerIndex = coopPlayerIndex(room, body.token);
+      if (playerIndex < 0) return json(res, 403, { error: 'Mã thành viên không hợp lệ.' });
+      room.players[playerIndex].left = true; room.players[playerIndex].hp = 0; room.updatedAt = Date.now();
+      room.logs.push({ at: Date.now(), message: `${room.players[playerIndex].name} đã rời party.` });
+      if (room.status === 'waiting' && playerIndex === 0) { coopRooms.delete(room.code); return json(res, 200, { ok: true }); }
+      if (room.status === 'battle' && room.players.every(p => p.left || p.hp <= 0 || p.used.length >= p.deck.length)) { room.status = 'finished'; room.victory = false; room.logs.push({ at: Date.now(), message: 'Party không còn thành viên có thể chiến đấu.' }); }
+      return json(res, 200, { ok: true });
+    }
+
+    return json(res, 404, { error: 'Không tìm thấy API này.' });
+  } catch (error) {
+    return json(res, error.status || 500, { error: error.message || 'Lỗi máy chủ.' });
+  }
+  } catch (error) {
+    console.error('[UPO HTTP] Request failed:', error && error.message ? error.message : error);
+    if (!res.headersSent) return json(res, error.status || 500, { error: error.message || 'Lỗi máy chủ.' });
+    if (!res.writableEnded) res.end();
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log('\n🏆 ULTIMATE PACK OPENER 13.1.3 COMPACT UI SERVER');
+  console.log(`Local:  http://localhost:${PORT}`);
+  const isPrivateIPv4 = (address) => {
+    const octets = address.split('.').map(Number);
+    if (octets.length !== 4 || octets.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+    return octets[0] === 10 || (octets[0] === 192 && octets[1] === 168) || (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31);
+  };
+  for (const [interfaceName, items] of Object.entries(os.networkInterfaces())) {
+    for (const item of (items || [])) {
+      if ((item.family === 'IPv4' || item.family === 4) && !item.internal && isPrivateIPv4(item.address)) {
+        console.log(`LAN [${interfaceName}]: http://${item.address}:${PORT}`);
+      }
+    }
+  }
+  console.log('\nWi-Fi: PC và điện thoại mở cùng địa chỉ LAN ở trên.');
+  console.log('Riêng tư: mời bằng mã. Công khai: người trong cùng LAN thấy phòng trong danh sách.');
+  console.log('PvP 1v1 + Co-op PvE 2–4 người + Tournament Solo/Duo tối đa 16 người + Player Trading LAN 1v1.');
+  console.log('UPO 13.1.3: Compact UI / Mobile Revolution; 6 pack / 396 thẻ; Weekend Gift Center, CUOITUANVUIVE Redeem Code and one-time Premium Ticket; Smart Card Search, Collection Album 2.0, Boss Mastery and Card Showcase; 11 bậc hiếm; Evolution 10★; Card Flip 2.0; Legendary+ Celebration; Pack Shop; 5 Solo Bosses / 6 Co-op Bosses; PvP, Co-op, Trading, Tournament; POWER 600.');
+  console.log('Tournament lưu trong tournaments.v10.json; giữ cửa sổ này mở trong khi chơi.');
+  console.log('Chỉ dùng Wi-Fi tin cậy; không bật port forwarding hoặc chia sẻ server ra Internet.\n');
+});
+, 'i'));
+  if (req.method === 'PATCH' && adminEventPublishMatch) {
+    return adminJson(req, res, async (user) => {
+      const body = await readBody(req);
+      const rows = await supabaseRestRequest('upo_server_events', {
+        id: 'eq.' + adminEventPublishMatch[1], environment: 'eq.' + UPO_ENVIRONMENT
+      }, {
+        method: 'PATCH', prefer: 'return=representation',
+        body: { is_published: body.active === true, updated_at: new Date().toISOString() }
+      });
+      const item = Array.isArray(rows) ? rows[0] : rows;
+      if (!item) return json(res, 404, { error: 'Không tìm thấy sự kiện.' });
+      await adminAudit(user.id, body.active === true ? 'event.publish' : 'event.pause', 'server_event', item.id, { title: item.title });
+      return json(res, 200, { ok: true, item });
+    });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/admin/economy') {
+    return adminJson(req, res, async () => {
+      const economy = await loadEconomySettings();
+      return json(res, 200, { ok: true, economy });
+    });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/admin/economy') {
+    return adminJson(req, res, async (user) => {
+      const body = await readBody(req);
+      const validated = validateEconomySettings(body);
+      const current = await loadEconomySettings();
+      const rows = await supabaseRestRequest('upo_economy_settings', {
+        environment: 'eq.' + UPO_ENVIRONMENT,
+        revision: 'eq.' + current.revision
+      }, {
+        method: 'PATCH', prefer: 'return=representation',
+        body: {
+          ...validated, revision: current.revision + 1,
+          updated_by: user.id, updated_at: new Date().toISOString()
+        }
+      });
+      const item = Array.isArray(rows) ? rows[0] : rows;
+      if (!item) return json(res, 409, { error: 'Cấu hình kinh tế vừa được Admin khác chỉnh sửa. Hãy tải lại rồi thử lại.' });
+      await adminAudit(user.id, 'economy.update', 'economy_settings', UPO_ENVIRONMENT, {
+        environment: UPO_ENVIRONMENT, revision: item.revision,
+        pack_prices: item.pack_prices, premium_multiplier: item.premium_multiplier,
+        premium_discount_5: item.premium_discount_5, premium_discount_10: item.premium_discount_10
+      });
+      return json(res, 200, { ok: true, economy: item });
+    });
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/admin/history') {
     return adminJson(req, res, async () => {
       const items = await supabaseRestRequest('admin_audit_logs', { select: 'id,admin_id,action,target_type,target_id,details,created_at', order: 'created_at.desc', limit: '100' });
       return json(res, 200, { ok: true, items: items || [] });
     });
+  }
+
+
+  // UPO Server Events V1 — isolated by Preview/Production environment.
+  if (req.method === 'GET' && url.pathname === '/api/player/events') {
+    try {
+      const user = await authenticatedSupabaseUser(req);
+      const [rows, claims] = await Promise.all([
+        supabaseRestRequest('upo_server_events', {
+          select: 'id,title,body,event_type,theme_key,banner_emoji,rewards,starts_at,ends_at,is_published,created_at',
+          environment: 'eq.' + UPO_ENVIRONMENT,
+          is_published: 'eq.true',
+          order: 'starts_at.desc',
+          limit: '100'
+        }),
+        supabaseRestRequest('upo_server_event_claims', {
+          select: 'event_id',
+          player_id: 'eq.' + user.id,
+          limit: '1000'
+        })
+      ]);
+      const claimed = new Set((claims || []).map(row => row.event_id));
+      return json(res, 200, {
+        ok: true,
+        environment: UPO_ENVIRONMENT,
+        server_time: new Date().toISOString(),
+        items: (rows || []).map(row => ({ ...row, claimed: claimed.has(row.id) }))
+      });
+    } catch (error) {
+      return json(res, error.status || 500, { error: error.message || 'Không thể tải sự kiện UPO.' });
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/player/events/claim') {
+    try {
+      const user = await authenticatedSupabaseUser(req);
+      if (rateLimited(req, 'player-event-claim', 20, 60_000, user.id)) {
+        return json(res, 429, { error: 'Bạn nhận thưởng sự kiện quá nhanh. Hãy thử lại sau.' });
+      }
+      const body = await readBody(req);
+      const eventId = String(body.event_id || '').trim();
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(eventId)) {
+        return json(res, 400, { error: 'Mã sự kiện không hợp lệ.' });
+      }
+      const claim = await supabaseRestRequest('rpc/claim_server_event_v1', {}, {
+        method: 'POST',
+        body: { p_user_id: user.id, p_event_id: eventId, p_environment: UPO_ENVIRONMENT }
+      });
+      if (!claim || claim.ok !== true) {
+        const code = claim && claim.error || 'event_unavailable';
+        const messages = {
+          already_claimed: 'Tài khoản này đã nhận thưởng sự kiện rồi.',
+          event_unavailable: 'Sự kiện chưa mở, đã kết thúc hoặc không còn khả dụng.'
+        };
+        return json(res, 409, { ok: false, code, error: messages[code] || 'Không thể nhận thưởng sự kiện.' });
+      }
+      return json(res, 200, { ok: true, claim });
+    } catch (error) {
+      return json(res, error.status || 500, { error: error.message || 'Không thể nhận thưởng sự kiện.' });
+    }
   }
 
   // UPO Online Directory V1. Isolated from Admin and existing gameplay APIs.
