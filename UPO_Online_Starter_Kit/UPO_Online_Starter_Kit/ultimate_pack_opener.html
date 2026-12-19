@@ -2620,7 +2620,13 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
     if(!sessionReady())throw new Error('Hãy đăng nhập tài khoản UPO trước.');
     const session=readPlayerSession(),token=session?.access_token,userId=session?.user?.id||'';
     const params=new URLSearchParams({limit:'30'});if(query)params.set('q',query);
-    const data=await playerApiRequest(path+'?'+params.toString());
+    let data;
+    try{data=await playerApiRequest(path+'?'+params.toString());}
+    catch(error){
+      const current=readPlayerSession();
+      if(!current?.access_token||current.access_token!==token||(userId&&current.user?.id!==userId))return;
+      throw error;
+    }
     const current=readPlayerSession();
     if(!current?.access_token||current.access_token!==token||(userId&&current.user?.id!==userId))return;
     renderRows(targetId,data.items||[],path.endsWith('leaderboard'));
@@ -2629,8 +2635,8 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
     const button=byId('upoOnlineSyncProfile');
     if(!sessionReady()){if(status)status.textContent='🔐 Hãy đăng nhập tài khoản UPO trước.';return;}
     button.disabled=true;
+    const sessionAtStart=readPlayerSession(),tokenAtStart=sessionAtStart?.access_token,userAtStart=sessionAtStart?.user?.id||'';
     try{
-      const sessionAtStart=readPlayerSession(),tokenAtStart=sessionAtStart?.access_token,userAtStart=sessionAtStart?.user?.id||'';
       const profile=state.profile||{};
       const totalPower=(Array.isArray(state.collection)?state.collection:[]).reduce((sum,card)=>sum+Math.max(0,Number(card.power)||0),0);
       const data=await playerApiRequest('/api/online/profile',{method:'PUT',body:{
@@ -2643,7 +2649,10 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
       if(!current?.access_token||current.access_token!==tokenAtStart||(userAtStart&&current.user?.id!==userAtStart))return;
       if(status)status.textContent='✅ Đã đồng bộ hồ sơ Online. POWER đang ở chế độ tự khai báo, chưa xác minh chống chỉnh sửa.';
       if(data.profile&&!data.profile.is_public&&status)status.textContent='✅ Đã lưu hồ sơ ở chế độ riêng tư; hồ sơ không xuất hiện trong danh sách công khai.';
-    }catch(error){if(status)status.textContent='❌ '+error.message;}
+    }catch(error){
+      const current=readPlayerSession();
+      if(current?.access_token===tokenAtStart&&(!userAtStart||current.user?.id===userAtStart)&&status)status.textContent='❌ '+error.message;
+    }
     finally{button.disabled=false;}
   });
   byId('upoOnlineLoadLeaderboard')?.addEventListener('click',async()=>{
