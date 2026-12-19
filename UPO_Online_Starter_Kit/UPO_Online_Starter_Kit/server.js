@@ -706,11 +706,55 @@ const CUSTOM_CARD_PACK_NAMES = {
   basketball: 'BASKETBALL', anime_heroes: 'ANIME HEROES', supercar: 'SUPERCAR'
 };
 
+function presentCustomCard(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    card_id: row.card_id,
+    name: row.name,
+    emoji: row.emoji,
+    rarity: row.rarity,
+    power: Number(row.power),
+    pack_key: row.pack_key,
+    description: row.description || '',
+    catalog_published: row.include_in_catalog === true,
+    pack_rules: Array.isArray(row.pack_rules) ? row.pack_rules : [],
+    is_active: row.is_published === true,
+    version: Math.max(1, Number(row.revision) || 1),
+    update_existing_version: Math.max(1, Number(row.update_existing_version) || 1),
+    created_at: row.created_at || null,
+    updated_at: row.updated_at || null
+  };
+}
+
+function customCardDbPayload(card, extra = {}) {
+  const packKeys = card.pack_rules.map(rule => rule.pack_key);
+  const maxDropWeight = card.pack_rules.length
+    ? Math.max(...card.pack_rules.map(rule => Number(rule.drop_weight) || 0))
+    : 0.01;
+  return {
+    ...extra,
+    name: card.name,
+    emoji: card.emoji,
+    rarity: card.rarity,
+    power: card.power,
+    pack_key: card.pack_key,
+    description: card.description,
+    include_in_catalog: card.catalog_published,
+    include_in_pack: packKeys.length > 0,
+    pack_keys: packKeys,
+    pack_rules: card.pack_rules,
+    drop_weight: Math.max(0.01, maxDropWeight)
+  };
+}
+
 async function loadCustomPackDraws(packKey) {
   try {
     const rows = await supabaseRestRequest('upo_custom_cards', {
-      select: 'card_id,name,emoji,rarity,power,description,version,pack_rules',
-      is_active: 'eq.true',
+      select: 'card_id,name,emoji,rarity,power,pack_key,description,revision,pack_rules',
+      environment: 'eq.' + UPO_ENVIRONMENT,
+      is_published: 'eq.true',
+      include_in_pack: 'eq.true',
       limit: '1000'
     });
     const draws = [];
@@ -719,10 +763,16 @@ async function loadCustomPackDraws(packKey) {
       for (const rule of rules) {
         if (rule && rule.pack_key === packKey && Number(rule.drop_weight) > 0) {
           draws.push({
-            card_id: card.card_id, name: card.name, emoji: card.emoji,
-            rarity: card.rarity, power: Number(card.power), description: card.description || '',
-            version: Number(card.version) || 1, pack_key: packKey,
-            drop_weight: Number(rule.drop_weight), is_active: true
+            card_id: card.card_id,
+            name: card.name,
+            emoji: card.emoji,
+            rarity: card.rarity,
+            power: Number(card.power),
+            description: card.description || '',
+            version: Number(card.revision) || 1,
+            pack_key: packKey,
+            drop_weight: Number(rule.drop_weight),
+            is_active: true
           });
         }
       }
@@ -769,13 +819,14 @@ function normalizeCustomCardInput(body) {
 async function validateCustomCardProbabilities(rarity, packRules, excludeId = '') {
   if (!packRules.length) return;
   const rows = await supabaseRestRequest('upo_custom_cards', {
-    select: 'id,rarity,is_active,pack_rules',
-    is_active: 'eq.true',
+    select: 'id,rarity,is_published,pack_rules',
+    environment: 'eq.' + UPO_ENVIRONMENT,
+    is_published: 'eq.true',
     limit: '1000'
   });
   for (const rule of packRules) {
     const existingWeight = (rows || []).filter((row) =>
-      row.id !== excludeId && row.is_active === true && row.rarity === rarity
+      row.id !== excludeId && row.is_published === true && row.rarity === rarity
     ).reduce((sum, row) => sum + (Array.isArray(row.pack_rules) ? row.pack_rules : [])
       .filter((entry) => entry && entry.pack_key === rule.pack_key)
       .reduce((total, entry) => total + (Number(entry.drop_weight) || 0), 0), 0);
@@ -789,6 +840,7 @@ async function validateCustomCardProbabilities(rarity, packRules, excludeId = ''
 }
 
 async function nextCustomCardId() {
+  // Card ID is unique across preview and production environments.
   const rows = await supabaseRestRequest('upo_custom_cards', {
     select: 'card_id', order: 'card_id.asc', limit: '1000'
   });
@@ -803,7 +855,8 @@ async function nextCustomCardId() {
 async function getCustomCardById(id) {
   const rows = await supabaseRestRequest('upo_custom_cards', {
     id: 'eq.' + id,
-    select: 'id,card_id,name,emoji,rarity,power,pack_key,description,catalog_published,pack_rules,is_active,version,update_existing_version,created_at,updated_at',
+    environment: 'eq.' + UPO_ENVIRONMENT,
+    select: 'id,environment,card_id,name,emoji,rarity,power,pack_key,description,include_in_catalog,include_in_pack,pack_keys,pack_rules,drop_weight,is_published,revision,update_existing_version,created_at,updated_at',
     limit: '1'
   });
   return (rows || [])[0] || null;
