@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
+const { createPackEngine } = require('./upo_online_pack_engine');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = '0.0.0.0';
@@ -46,6 +47,15 @@ function loadAdminCardCatalog() {
   }
 }
 const ADMIN_CARD_CATALOG = loadAdminCardCatalog();
+
+let ONLINE_PACK_ENGINE = null;
+try {
+  ONLINE_PACK_ENGINE = createPackEngine({ databasePath: CARD_DB_PATH });
+  console.log('[UPO Online Packs] Loaded trusted card catalogue:', ONLINE_PACK_ENGINE.totalCards);
+} catch (error) {
+  console.error('[UPO Online Packs] Pack engine unavailable:', error.message);
+}
+
 
 const COOP_BOSSES = {
   pokemon: { id:'pokemon', category:'POKÉMON', name:'ANCIENT DRAGON COLOSSUS', emoji:'🐉', hp:1020, ability:'Long Giáp: mỗi đòn thứ ba giảm 20% sát thương.' },
@@ -1150,6 +1160,160 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname.startsWith('/api/online/')) {
     try {
       const user = await authenticatedSupabaseUser(req);
+
+      // Server-authoritative pack opening. The client sends only a pack choice and idempotency key;
+      // card selection, rarity, variant, POWER, price, pity and wallet changes are server controlled.
+      if (req.method === 'GET' && url.pathname === '/api/online/pack-state') {
+        if (!ONLINE_PACK_ENGINE) {
+          return json(res, 503, { error: 'Catalog mở pack Online chưa sẵn sàng trên máy chủ.' });
+        }
+        try {
+          const [states, wallets] = await Promise.all([
+            supabaseRestRequest('upo_online_pack_state', {
+              select: 'pity_legendary,pity_mythic,updated_at',
+              user_id: 'eq.' + user.id,
+              limit: '1'
+            }),
+            supabaseRestRequest('wallets', {
+              select: 'coins,diamonds,premium_tickets,updated_at',
+              player_id: 'eq.' + user.id,
+              limit: '1'
+            })
+          ]);
+          const state = (states || [])[0] || { pity_legendary: 0, pity_mythic: 0 };
+          const wallet = (wallets || [])[0] || null;
+          return json(res, 200, {
+            ok: true,
+            pity: {
+              legendary: Math.max(0, Math.min(19, Number(state.pity_legendary) || 0)),
+              mythic: Math.max(0, Math.min(99, Number(state.pity_mythic) || 0)),
+              updated_at: state.updated_at || null
+            },
+            wallet: wallet ? {
+              coins: Math.max(0, Number(wallet.coins) || 0),
+              diamonds: Math.max(0, Number(wallet.diamonds) || 0),
+              premium_tickets: Math.max(0, Number(wallet.premium_tickets) || 0),
+              updated_at: wallet.updated_at || null
+            } : { coins: 0, diamonds: 0, premium_tickets: 0, updated_at: null },
+            packs: ONLINE_PACK_ENGINE.packs,
+            cards_per_pack: 10,
+            mode: 'server_authoritative'
+          });
+        } catch (error) {
+          if (/upo_online_pack_state|schema cache|relation .* does not exist/i.test(String(error.message || ''))) {
+            return json(res, 503, { error: 'Chưa cài upo_online_pack_opening_v1.sql sau migration kho Online. Ví local vẫn được giữ nguyên.' });
+          }
+          throw error;
+        }
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/online/open-packs') {
+        if (rateLimited(req, 'online-pack-opening', 12, 60_000, user.id)) {
+          return json(res, 429, { error: 'Bạn mở pack Online quá nhanh. Hãy thử lại sau.' });
+        }
+        if (!ONLINE_PACK_ENGINE) {
+          return json(res, 503, { error: 'Catalog mở pack Online chưa sẵn sàng trên máy chủ.' });
+        }
+        const body = await readBody(req);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return json(res, 400, { error: 'Dữ liệu mở pack Online không hợp lệ.' });
+        }
+        const packKey = String(body.pack_key || '');
+        const premium = body.premium === true;
+        const packCount = Number(body.pack_count);
+        const usePremiumTicket = body.use_premium_ticket === true;
+        const idempotencyKey = String(body.idempotency_key || '').trim();
+        const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+        if (!uuidPattern.test(idempotencyKey)) {
+          return json(res, 400, { error: 'Thiếu mã giao dịch mở pack hợp lệ. Hãy gửi idempotency_key dạng UUID.' });
+        }
+        if (!['pokemon','football','meme','basketball','anime_heroes','supercar'].includes(packKey) ||
+            !Number.isInteger(packCount) || ![1,5,10].includes(packCount)) {
+          return json(res, 400, { error: 'Chỉ hỗ trợ 6 pack hiện có và số lượng ×1, ×5 hoặc ×10.' });
+        }
+        if (usePremiumTicket && (!premium || packCount !== 1)) {
+          return json(res, 400, { error: 'Vé Premium chỉ dùng cho một Premium Pack ×1.' });
+        }
+
+        const messages = {
+          insufficient_coins: 'Ví Online không đủ Coins để mở pack này.',
+          insufficient_premium_tickets: 'Ví Online không có đủ Premium Ticket.',
+          idempotency_conflict: 'Mã giao dịch đã được dùng cho một yêu cầu mở pack khác.',
+          invalid_pack_request: 'Yêu cầu mở pack không hợp lệ.',
+          invalid_ticket_request: 'Vé Premium chỉ dùng cho Premium Pack ×1.',
+          invalid_card_results: 'Catalog thẻ máy chủ không hợp lệ; chưa trừ ví.',
+          invalid_card_count: 'Số thẻ trả về không khớp số pack; chưa trừ ví.'
+        };
+
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          try {
+            const states = await supabaseRestRequest('upo_online_pack_state', {
+              select: 'pity_legendary,pity_mythic',
+              user_id: 'eq.' + user.id,
+              limit: '1'
+            });
+            const state = (states || [])[0] || { pity_legendary: 0, pity_mythic: 0 };
+            const pityLegendary = Math.max(0, Math.min(19, Number(state.pity_legendary) || 0));
+            const pityMythic = Math.max(0, Math.min(99, Number(state.pity_mythic) || 0));
+            const opening = ONLINE_PACK_ENGINE.open({
+              packKey,
+              premium,
+              packCount,
+              usePremiumTicket,
+              pityLegendary,
+              pityMythic
+            });
+            const cards = opening.items.map((card) => ({
+              card_instance_id: card.id,
+              card_id: card.cardId,
+              pack_key: card.packKey,
+              rarity: card.rarity,
+              variant: card.variant,
+              base_power: card.basePower,
+              power: card.power,
+              star_level: 1,
+              obtained_via: 'pack',
+              card_data: card
+            }));
+            const result = await supabaseRestRequest('rpc/upo_online_open_packs', {}, {
+              method: 'POST',
+              body: {
+                p_user_id: user.id,
+                p_idempotency_key: idempotencyKey,
+                p_pack_key: packKey,
+                p_is_premium: premium,
+                p_pack_count: packCount,
+                p_use_premium_ticket: usePremiumTicket,
+                p_expected_pity_legendary: pityLegendary,
+                p_expected_pity_mythic: pityMythic,
+                p_pity_legendary_after: opening.pityAfter.legendary,
+                p_pity_mythic_after: opening.pityAfter.mythic,
+                p_cards: cards
+              }
+            });
+            if (result && result.ok === false && result.error === 'pity_state_changed') {
+              continue;
+            }
+            if (!result || result.ok !== true) {
+              const code = result && result.error || 'pack_open_failed';
+              const status = ['insufficient_coins','insufficient_premium_tickets','idempotency_conflict'].includes(code) ? 409 : 400;
+              return json(res, status, {
+                error: messages[code] || 'Máy chủ chưa thể mở pack Online lúc này.',
+                code,
+                coins_required: result && result.coins_required
+              });
+            }
+            return json(res, 200, result);
+          } catch (error) {
+            if (error.code === 'SUPABASE_DATA_API' &&
+                /upo_online_open_packs|upo_online_pack_state|schema cache|function/i.test(String(error.message || ''))) {
+              return json(res, 503, { error: 'Chưa cài upo_online_pack_opening_v1.sql sau migration kho Online. Chưa có giao dịch nào được xác nhận.' });
+            }
+            throw error;
+          }
+        }
+        return json(res, 409, { error: 'Trạng thái Pity vừa thay đổi do một lượt mở khác. Hãy thử lại bằng một giao dịch mới.', code: 'pity_state_changed' });
+      }
 
       // Read-only view of the existing server wallet. This is diagnostic/sync groundwork;
       // it deliberately does not overwrite the browser save or transfer local balances.
