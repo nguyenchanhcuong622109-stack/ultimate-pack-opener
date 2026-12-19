@@ -159,6 +159,15 @@ test('main game pack opening consumes the public Admin Economy configuration', (
   assert.ok(html.includes('economyReady=false'));
 });
 
+test('Home Standard pack selector labels update from the live Admin Economy values', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'ultimate_pack_opener.html'), 'utf8');
+  assert.ok(html.includes('function updateStandardPackEconomyUI('));
+  assert.ok(html.includes("document.querySelectorAll('.pack[data-pack]')"));
+  assert.ok(html.includes("label.textContent=money(pack.cost)+' xu · '+pack.cards.length+' thẻ · STANDARD'"));
+  assert.ok(html.includes('updateStandardPackEconomyUI();'));
+  assert.ok(html.includes('updateStandardPackEconomyUI(key);'));
+});
+
 test('publisher events are directly reachable and refresh from the public server feed', () => {
   const html = fs.readFileSync(path.join(__dirname, 'ultimate_pack_opener.html'), 'utf8');
   const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
