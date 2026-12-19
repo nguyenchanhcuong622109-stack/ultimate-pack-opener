@@ -68,7 +68,7 @@ begin
     v_pack := v_rule->>'pack_key';
     v_weight_text := v_rule->>'drop_weight';
     if v_pack is null or v_pack not in ('pokemon','football','meme','basketball','anime_heroes','supercar')
-       or v_weight_text is null or v_weight_text !~ '^[0-9]+(\.[0-9]{1,4})?
+       or v_weight_text is null or v_weight_text !~ '^[0-9]+(\.[0-9]{1,4})?$' then
       raise exception 'Invalid Card Creator pack key or drop probability' using errcode = '22023';
     end if;
     v_weight := v_weight_text::numeric;
