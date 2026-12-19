@@ -1027,14 +1027,14 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
 </style>
 <section class="panel section" id="upoOnlineDirectoryPanel" aria-label="UPO Online">
  <div class="collectionhead"><h2>🌐 UPO ONLINE · NGƯỜI CHƠI</h2><span class="achievement">BETA · SERVER</span></div>
- <p class="tiny">Kết nối hồ sơ hiện tại với tài khoản UPO để xuất hiện trong danh sách người chơi và bảng xếp hạng.</p>
+ <p class="tiny">Kết nối hồ sơ với tài khoản UPO. Hồ sơ mặc định riêng tư; chỉ xuất hiện trong danh sách và bảng xếp hạng khi bạn chủ động bật công khai.</p>
  <div class="upo-online-grid">
   <article class="upo-online-card">
    <h3>👤 HỒ SƠ ONLINE</h3>
    <div id="upoOnlineProfileStatus" class="tiny" role="status">Đăng nhập tài khoản UPO để kết nối hồ sơ.</div>
-   <label class="settings-toggle-row">Cho phép hiển thị công khai <input type="checkbox" id="upoOnlinePublic" checked></label>
+   <label class="settings-toggle-row">Cho phép hiển thị công khai <input type="checkbox" id="upoOnlinePublic"></label>
    <div class="upo-online-actions"><button type="button" id="upoOnlineSyncProfile">🔄 ĐỒNG BỘ HỒ SƠ</button></div>
-   <p class="upo-online-note">Tên, avatar, khung và danh hiệu lấy từ Player Profile hiện tại. Việc đồng bộ không thay đổi save game.</p>
+   <p class="upo-online-note">Tên, avatar, khung và danh hiệu lấy từ Player Profile hiện tại. Tắt công khai để ẩn hồ sơ khỏi danh sách và bảng xếp hạng. Việc đồng bộ không thay đổi save game.</p>
   </article>
   <article class="upo-online-card">
    <h3>🏆 POWER LEADERBOARD</h3>
@@ -2559,7 +2559,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
     for(const id of ['upoOnlineLeaderboard','upoOnlinePlayers']){
       const host=byId(id);if(host)host.textContent='Đăng nhập để tải dữ liệu.';
     }
-    const toggle=byId('upoOnlinePublic');if(toggle)toggle.checked=true;
+    const toggle=byId('upoOnlinePublic');if(toggle)toggle.checked=false;
     if(status)status.textContent=message||'Đăng nhập tài khoản UPO để kết nối hồ sơ.';
   }
   async function handleOnlineSessionChanged(){
