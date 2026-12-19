@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const { createPackEngine } = require('./upo_online_pack_engine');
 
@@ -99,4 +100,20 @@ test('rejects unsupported pack counts and unknown pack names', () => {
   const engine = createPackEngine({ databasePath, randomInt: (min) => min });
   assert.throws(() => engine.open({ packKey: 'pokemon', packCount: 3 }), /×1, ×5 and ×10/);
   assert.throws(() => engine.open({ packKey: 'unknown', packCount: 1 }), /Unknown pack/);
+});
+
+
+test('all inline game JavaScript parses without executing browser code', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'ultimate_pack_opener.html'), 'utf8');
+  const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+  let checked = 0;
+  for (const match of scripts) {
+    const attributes = match[1] || '';
+    const source = match[2] || '';
+    if (/\bsrc\s*=/i.test(attributes) || !source.trim()) continue;
+    if (/\btype\s*=\s*["'](?:application\/json|application\/ld\+json)["']/i.test(attributes)) continue;
+    assert.doesNotThrow(() => new Function(source), 'Inline script #' + (checked + 1) + ' must parse.');
+    checked += 1;
+  }
+  assert.ok(checked >= 2, 'Expected to check the game and Online scripts.');
 });
