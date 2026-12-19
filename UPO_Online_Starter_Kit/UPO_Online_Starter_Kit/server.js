@@ -1242,16 +1242,18 @@ const server = http.createServer(async (req, res) => {
       });
       const all = rows || [];
       const publicItems = all.filter(card => card.is_active === true && card.catalog_published === true);
+      const packCards = all.filter(card => card.is_active === true && Array.isArray(card.pack_rules) && card.pack_rules.length > 0);
       const ownedUpdates = all.filter(card => Number(card.update_existing_version) > 1);
       return json(res, 200, {
         ok: true,
         items: publicItems,
+        pack_cards: packCards,
         owned_updates: ownedUpdates,
         server_time: new Date().toISOString()
       });
     } catch (error) {
       if (/upo_custom_cards|schema cache|relation .* does not exist/i.test(String(error.message || ''))) {
-        return json(res, 200, { ok: true, items: [], owned_updates: [], setup_required: true });
+        return json(res, 200, { ok: true, items: [], pack_cards: [], owned_updates: [], setup_required: true });
       }
       return json(res, error.status || 500, { error: error.message || 'Không thể tải danh mục thẻ tùy chỉnh.' });
     }
