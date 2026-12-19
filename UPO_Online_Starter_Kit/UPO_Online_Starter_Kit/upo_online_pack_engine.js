@@ -97,8 +97,8 @@ function createPackEngine(options = {}) {
     }
   }
 
-  function drawOne(packKey, premium, pity) {
-    const weights = premium ? PREMIUM_WEIGHTS : STANDARD_WEIGHTS;
+  function drawOne(packKey, premium, pity, economyWeights) {
+    const weights = economyWeights || (premium ? PREMIUM_WEIGHTS : STANDARD_WEIGHTS);
     let eligible = weights;
     if (pity.mythic >= 99) {
       eligible = weights.filter(([rarity]) => RARITY_ORDER.indexOf(rarity) >= RARITY_ORDER.indexOf('Mythic'));
@@ -163,19 +163,38 @@ function createPackEngine(options = {}) {
       legendary: intInRange(request.pityLegendary ?? 0, 0, 19, 'Legendary pity'),
       mythic: intInRange(request.pityMythic ?? 0, 0, 99, 'Mythic pity')
     };
+    const economy = request.economy && typeof request.economy === 'object' ? request.economy : {};
+    const weightObject = premium ? economy.premium_weights : economy.standard_weights;
+    const fallbackWeights = premium ? PREMIUM_WEIGHTS : STANDARD_WEIGHTS;
+    const configuredWeights = weightObject && typeof weightObject === 'object'
+      ? RARITY_ORDER.map((rarity) => [rarity, Number(weightObject[rarity])])
+      : fallbackWeights;
+    if (configuredWeights.some((entry) => !Number.isFinite(entry[1]) || entry[1] < 0) ||
+        configuredWeights.reduce((total, entry) => total + entry[1], 0) <= 0) {
+      throw new RangeError('Invalid economy rarity weights.');
+    }
     const items = [];
     for (let index = 0; index < packCount * 10; index += 1) {
-      const card = drawOne(packKey, premium, pity);
+      const card = drawOne(packKey, premium, pity, configuredWeights);
       const rarityIndex = RARITY_ORDER.indexOf(card.rarity);
       pity.legendary = rarityIndex >= RARITY_ORDER.indexOf('Legendary') ? 0 : pity.legendary + 1;
       pity.mythic = rarityIndex >= RARITY_ORDER.indexOf('Mythic') ? 0 : pity.mythic + 1;
       items.push(card);
     }
 
-    const standardPrice = Number(packConfig.get(packKey).price_coins);
-    const multiplier = premium ? 2 : 1;
-    const discount = premium && packCount === 5 ? 0.04 : (premium && packCount === 10 ? 0.08 : 0);
-    const coinsCost = usePremiumTicket ? 0 : Math.floor(standardPrice * multiplier * packCount * (1 - discount));
+    const defaultPrice = Number(packConfig.get(packKey).price_coins);
+    const configuredPrice = economy.pack_prices && economy.pack_prices[packKey] !== undefined
+      ? Number(economy.pack_prices[packKey]) : defaultPrice;
+    const multiplier = premium ? Number(economy.premium_multiplier ?? 2) : 1;
+    const discount = premium && packCount === 5
+      ? Number(economy.premium_discount_5 ?? 0.04)
+      : (premium && packCount === 10 ? Number(economy.premium_discount_10 ?? 0.08) : 0);
+    if (!Number.isFinite(configuredPrice) || configuredPrice < 1 ||
+        !Number.isFinite(multiplier) || multiplier < 1 ||
+        !Number.isFinite(discount) || discount < 0 || discount >= 1) {
+      throw new RangeError('Invalid economy pack pricing.');
+    }
+    const coinsCost = usePremiumTicket ? 0 : Math.floor(configuredPrice * multiplier * packCount * (1 - discount));
     return {
       packKey,
       premium,
