@@ -486,6 +486,7 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
 <div class="wrap">
  <div class="upo-top-actions" aria-label="Tin tức, tài khoản và cài đặt">
   <button type="button" id="newsOpen" class="upo-icon-button" aria-label="Tin tức" title="Tin tức">📰</button>
+  <button type="button" id="eventsOpen" class="upo-icon-button" aria-label="Sự kiện" title="Sự kiện toàn server">🎉</button>
   <button type="button" id="settingsOpen" class="upo-icon-button" aria-label="Cài đặt" title="Cài đặt">⚙️</button>
   <button type="button" id="profileOpen" class="upo-profile-button" aria-label="Mở hồ sơ người chơi" title="Hồ sơ người chơi"><span id="topProfileAvatar">👑</span><small id="topProfileName">HỒ SƠ</small></button>
  </div>
@@ -1044,10 +1045,10 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
       <p class="tiny">Quà do nhà phát hành công bố. Khách chưa có tài khoản vẫn có thể nhận; mỗi hồ sơ chỉ nhận mỗi gói một lần.</p>
       <div id="serverGiftList" class="teacher-gift-list"><div class="tiny">Đăng nhập tài khoản UPO để tải quà server.</div></div>
      </section>
-     <section class="player-service-subpanel">
-      <div class="player-service-subtitle">📅 SERVER EVENTS · SỰ KIỆN UPO</div>
-      <p class="tiny">Sự kiện đã phát hành hiển thị theo lịch máy chủ. Khách cũng có thể xem và nhận quà không cần đăng ký.</p>
-      <div id="serverEventList" class="teacher-gift-list"><div class="tiny">Đăng nhập tài khoản UPO để xem sự kiện.</div></div>
+     <section class="player-service-subpanel" id="publisherEventsPanel">
+      <div class="player-service-subtitle">📅 SERVER EVENTS · SỰ KIỆN UPO <button type="button" class="secondary" id="serverEventRefresh">LÀM MỚI</button></div>
+      <p class="tiny">Sự kiện do Admin tạo và phát hành sẽ xuất hiện tại đây theo đúng lịch máy chủ. Khách cũng có thể xem; nhận thưởng sẽ tạo phiên khách tự động.</p>
+      <div id="serverEventList" class="teacher-gift-list"><div class="tiny">Đang tải sự kiện từ máy chủ...</div></div>
      </section>
 
      <section class="player-service-subpanel">
@@ -1234,9 +1235,70 @@ const DATA={"pokemon":{"icon":"⚡","name":"POKÉMON","cost":100,"cards":[["Pika
 const RARITIES=['Common','Uncommon','Rare','Epic','Legendary','Mythic','Divine','Boss','Secret','Celestival','Transcendent','Limited'];
 const RARITY_TIERS=['Common','Uncommon','Rare','Epic','Legendary','Mythic','Divine','Secret','Celestival','Transcendent','Limited'];
 const HIGH_PRINT_TIERS=new Set(['Celestival','Transcendent','Limited']);
-const WEIGHTS=[['Common',35],['Uncommon',23],['Rare',20],['Epic',12],['Legendary',6],['Mythic',2.5],['Divine',0.9],['Secret',0.45],['Celestival',0.12],['Transcendent',0.025],['Limited',0.005]];
-const PREMIUM_WEIGHTS=[['Common',34],['Uncommon',24],['Rare',18.5],['Epic',11.5],['Legendary',7],['Mythic',3],['Divine',1.2],['Secret',0.55],['Celestival',0.18],['Transcendent',0.05],['Limited',0.02]];
+let WEIGHTS=[['Common',35],['Uncommon',23],['Rare',20],['Epic',12],['Legendary',6],['Mythic',2.5],['Divine',0.9],['Secret',0.45],['Celestival',0.12],['Transcendent',0.025],['Limited',0.005]];
+let PREMIUM_WEIGHTS=[['Common',34],['Uncommon',24],['Rare',18.5],['Epic',11.5],['Legendary',7],['Mythic',3],['Divine',1.2],['Secret',0.55],['Celestival',0.18],['Transcendent',0.05],['Limited',0.02]];
 const PREMIUM_PACK_PRICE_MULTIPLIER=2;
+const GAME_ECONOMY_PACK_KEYS=['pokemon','football','meme','basketball','anime_heroes','supercar'];
+const GAME_ECONOMY_RARITIES=['Common','Uncommon','Rare','Epic','Legendary','Mythic','Divine','Secret','Celestival','Transcendent','Limited'];
+let activeGameEconomy=null,gameEconomyLoadedAt=0,gameEconomyLoading=null;
+function parseGameEconomyWeights(source,label){
+ const values=GAME_ECONOMY_RARITIES.map(rarity=>Number(source&&source[rarity]));
+ if(values.some(value=>!Number.isFinite(value)||value<0||value>100))throw new Error(label+' từ máy chủ không hợp lệ.');
+ const total=values.reduce((sum,value)=>sum+value,0);
+ if(Math.abs(total-100)>0.011)throw new Error(label+' từ máy chủ không có tổng 100%.');
+ return GAME_ECONOMY_RARITIES.map((rarity,index)=>[rarity,values[index]]);
+}
+function applyServerGameEconomy(config){
+ if(!config||typeof config!=='object')throw new Error('Máy chủ không trả về cấu hình kinh tế.');
+ const prices={};
+ for(const key of GAME_ECONOMY_PACK_KEYS){
+  const price=Number(config.pack_prices&&config.pack_prices[key]);
+  if(!Number.isSafeInteger(price)||price<1||price>1000000000)throw new Error('Giá pack '+key+' từ máy chủ không hợp lệ.');
+  prices[key]=price;
+ }
+ const multiplier=Number(config.premium_multiplier);
+ const discount5=Number(config.premium_discount_5),discount10=Number(config.premium_discount_10);
+ if(!Number.isFinite(multiplier)||multiplier<1||multiplier>5||
+    !Number.isFinite(discount5)||discount5<0||discount5>0.5||
+    !Number.isFinite(discount10)||discount10<0||discount10>0.5)throw new Error('Cấu hình Premium từ máy chủ không hợp lệ.');
+ const standard=parseGameEconomyWeights(config.standard_weights,'Standard Drop Rate');
+ const premium=parseGameEconomyWeights(config.premium_weights,'Premium Drop Rate');
+ const revision=Number(config.revision);
+ if(!Number.isSafeInteger(revision)||revision<1)throw new Error('Revision kinh tế từ máy chủ không hợp lệ.');
+ const changed=!activeGameEconomy||activeGameEconomy.revision!==revision||activeGameEconomy.environment!==config.environment;
+ activeGameEconomy={environment:String(config.environment||''),revision,pack_prices:prices,
+  premium_multiplier:multiplier,premium_discount_5:discount5,premium_discount_10:discount10,
+  standard_weights:Object.fromEntries(standard),premium_weights:Object.fromEntries(premium)};
+ GAME_ECONOMY_PACK_KEYS.forEach(key=>{DATA[key].cost=prices[key];});
+ WEIGHTS=standard;PREMIUM_WEIGHTS=premium;gameEconomyLoadedAt=Date.now();
+ if(changed&&typeof state==='object'&&state){
+  const key=state.selectedPack in DATA?state.selectedPack:'pokemon';
+  const pack=DATA[key];
+  if($('open1'))$('open1').textContent='✨ MỞ 1 STANDARD PACK · '+money(pack.cost)+' XU';
+  if($('open5'))$('open5').textContent='MỞ 5 STANDARD PACK · '+money(Math.floor(pack.cost*5*.96))+' XU';
+  if($('open10'))$('open10').textContent='MỞ 10 STANDARD PACK · '+money(Math.floor(pack.cost*10*.92))+' XU';
+  if(typeof renderPackShop==='function')renderPackShop();
+  if(typeof renderExchange==='function')renderExchange();
+ }
+ return activeGameEconomy;
+}
+function adminPremiumDiscount(count){
+ if(!activeGameEconomy)return count===5?.04:(count===10?.08:0);
+ return count===5?activeGameEconomy.premium_discount_5:(count===10?activeGameEconomy.premium_discount_10:0);
+}
+function adminPremiumMultiplier(){return Number(activeGameEconomy?.premium_multiplier)||PREMIUM_PACK_PRICE_MULTIPLIER;}
+function isHostedUpo(){return /^https?:$/.test(location.protocol)&&!['localhost','127.0.0.1','::1'].includes(location.hostname);}
+function loadServerEconomy(force=false){
+ if(gameEconomyLoading)return gameEconomyLoading;
+ if(!force&&activeGameEconomy&&Date.now()-gameEconomyLoadedAt<15000)return Promise.resolve(activeGameEconomy);
+ gameEconomyLoading=(async()=>{
+  const response=await fetch('/api/game/economy',{cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||!data.ok)throw new Error(data.error||'Không tải được cấu hình kinh tế từ máy chủ.');
+  return applyServerGameEconomy(data.economy);
+ })().finally(()=>{gameEconomyLoading=null;});
+ return gameEconomyLoading;
+}
 const VARIANT_WEIGHTS=[['Normal',88.5],['Foil',7],['Holographic',2.5],['Animated',0.5],['Aurora',1],['Glitch',0.5]];
 const VARIANT_MULTIPLIER={Normal:1,Foil:1.5,Holographic:2.5,Animated:5,Aurora:3,Glitch:3.5};
 const EXCHANGE_BASE={Common:1,Uncommon:2,Rare:4,Epic:8,Legendary:15,Mythic:30,Divine:60,Secret:120,Celestival:300,Transcendent:750,Limited:5000,Boss:120};
@@ -1358,9 +1420,60 @@ function showPackCelebration(high){if(!high||rarityIndex(high.rarity)<rarityInde
 function apsClass(r){return ({Common:'standard',Uncommon:'standard',Rare:'standard',Epic:'epic',Legendary:'legendary',Mythic:'mythic',Divine:'divine',Secret:'secret',Celestival:'celestival',Transcendent:'transcendent',Limited:'limited'})[r]||'standard';}
 let apsTimer=null;
 function showApsCinematic(high){if(!high||apsClass(high.rarity)==='standard')return;const root=$('upoOverlayRoot');if(!root)return;clearTimeout(apsTimer);root.hidden=false;root.className=`upo-aps-overlay aps-${apsClass(high.rarity)}`;root.innerHTML=`<div class="upo-aps-box"><div class="upo-aps-symbol">${escapeHTML(high.emoji)}</div><small>ADAPTIVE PACK OPENING SYSTEM</small><h2>${escapeHTML(high.rarity.toUpperCase())} OPENING</h2><p>Độ hiếm cao nhất trong pack đã kích hoạt hiệu ứng ${escapeHTML(high.rarity)}!</p><button type="button" data-aps-skip>BỎ QUA</button></div>`;apsTimer=setTimeout(()=>{root.hidden=true;root.innerHTML='';},2300);}
-function openPacks(packCount,discount=0,premium=false,usePremiumTicket=false){if(busy)return;const pack=DATA[state.selectedPack];if(!pack)return;const safeCount=Math.max(1,Math.min(10,Math.floor(Number(packCount)||1)));const safeDiscount=Math.max(0,Math.min(.12,Number(discount)||0));if(usePremiumTicket&&(!premium||safeCount!==1||Number(state.premiumTickets||0)<1)){toast('Bạn không có vé Premium khả dụng.');return;}const packUnitCost=pack.cost*(premium?PREMIUM_PACK_PRICE_MULTIPLIER:1);const cost=usePremiumTicket?0:Math.floor(packUnitCost*safeCount*(1-safeDiscount));const cardCount=safeCount*10;if(!usePremiumTicket&&state.coins<cost){setNotice('❌ Không đủ xu! Hãy bán thẻ trùng, đổi điểm hoặc chơi PvP/PvE để nhận thưởng.');return;}if(state.settings?.packAudio)playUpoSound('pack');if(usePremiumTicket){state.premiumTickets=Math.max(0,Number(state.premiumTickets||0)-1);}else{state.coins-=cost;}busy=true;['open1','open5','open10'].forEach(id=>$(id).disabled=true);$('results').innerHTML='';$('packArt').classList.add('shake');$('stageText').textContent=`Đang mở ${safeCount} ${premium?'PREMIUM':'STANDARD'} PACK · ${cardCount} thẻ...`;if(premium)$('packShopStatus').textContent=usePremiumTicket?`Đang dùng 1 vé Premium cho ${pack.name} · miễn phí.`:`Đang mở Premium ${pack.name} ×${safeCount} · ${money(cost)} xu.`;else $('packShopStatus').textContent=`Pack Shop: Premium ×1/×5/×10 cho ${pack.name}. Standard đã mở trực tiếp ×${safeCount}.`;setNotice(`✨ ${premium?'Premium Pack':'Standard Pack'} đang rung lên...`);
- setTimeout(()=>{const pulls=[];for(let i=0;i<cardCount;i++){const c=drawCard(premium);pulls.push(c);state.collection.unshift(c);if(rarityIndex(c.rarity)>=1)state.daily.rare++;if(!state.bestPull||rarityIndex(c.rarity)>rarityIndex(state.bestPull))state.bestPull=c.rarity;}
- state.opened+=cardCount;state.daily.opened+=safeCount;gainXP(safeCount*8);$('packArt').classList.remove('shake');const high=pulls.reduce((a,b)=>rarityIndex(a.rarity)>rarityIndex(b.rarity)?a:b);$('stageText').textContent=`${pack.name} · ${premium?'PREMIUM':'STANDARD'} PACK OPENED!`;$('results').classList.toggle('bulk-reveal',cardCount>20);$('results').innerHTML=pulls.map(cardHTML).join('');playUpoSound('flip');setTimeout(()=>$('results').classList.remove('bulk-reveal'),2300);showApsCinematic(high);showPackCelebration(high);setNotice(high.rarity==='Limited'?'🏆 LIMITED!!! THẺ GIỚI HẠN CỰC HIẾM!':high.rarity==='Transcendent'?'🌠 TRANSCENDENT PULL!!!':high.rarity==='Celestival'?'🌌 CELESTIVAL PULL!!!':high.rarity==='Secret'?'🌌 SECRET!!! KHÔNG THỂ TIN ĐƯỢC!':high.rarity==='Divine'?'💎 DIVINE PULL!':high.rarity==='Mythic'?'🔥 MYTHIC!!! QUÁ MAY MẮN!':high.rarity==='Legendary'?'👑 LEGENDARY PULL!':`${safeCount} ${premium?'Premium':'Standard'} pack đã mở · nhận ${cardCount} thẻ!`);busy=false;['open1','open5','open10'].forEach(id=>$(id).disabled=false);checkMissions();renderAll();save();},850);}
+function openPacks(packCount,discount=0,premium=false,usePremiumTicket=false,economyReady=false){
+ if(busy)return;
+ if(!economyReady&&isHostedUpo()){
+  busy=true;['open1','open5','open10'].forEach(id=>$(id).disabled=true);
+  loadServerEconomy(true).catch(error=>{
+   if(activeGameEconomy){console.warn('[UPO Economy] Dùng revision đã tải gần nhất:',error);return activeGameEconomy;}
+   throw error;
+  }).then(()=>{
+   busy=false;['open1','open5','open10'].forEach(id=>$(id).disabled=false);
+   openPacks(packCount,discount,premium,usePremiumTicket,true);
+  }).catch(error=>{
+   busy=false;['open1','open5','open10'].forEach(id=>$(id).disabled=false);
+   const message='Không thể mở pack vì chưa tải được cấu hình kinh tế từ Admin. Hãy kiểm tra kết nối rồi thử lại.';
+   setNotice('❌ '+message);toast(message);console.error('[UPO Economy]',error);
+  });
+  return;
+ }
+ const pack=DATA[state.selectedPack];if(!pack)return;
+ const safeCount=Math.max(1,Math.min(10,Math.floor(Number(packCount)||1)));
+ const safeDiscount=Math.max(0,Math.min(.12,Number(discount)||0));
+ const appliedDiscount=premium?adminPremiumDiscount(safeCount):safeDiscount;
+ if(usePremiumTicket&&(!premium||safeCount!==1||Number(state.premiumTickets||0)<1)){toast('Bạn không có vé Premium khả dụng.');return;}
+ const packUnitCost=pack.cost*(premium?adminPremiumMultiplier():1);
+ const cost=usePremiumTicket?0:Math.floor(packUnitCost*safeCount*(1-appliedDiscount));
+ const cardCount=safeCount*10;
+ if(!usePremiumTicket&&state.coins<cost){setNotice('❌ Không đủ xu! Hãy bán thẻ trùng, đổi điểm hoặc chơi PvP/PvE để nhận thưởng.');return;}
+ if(state.settings?.packAudio)playUpoSound('pack');
+ if(usePremiumTicket){state.premiumTickets=Math.max(0,Number(state.premiumTickets||0)-1);}else{state.coins-=cost;}
+ busy=true;['open1','open5','open10'].forEach(id=>$(id).disabled=true);
+ $('results').innerHTML='';$('packArt').classList.add('shake');
+ $('stageText').textContent=`Đang mở ${safeCount} ${premium?'PREMIUM':'STANDARD'} PACK · ${cardCount} thẻ...`;
+ if(premium)$('packShopStatus').textContent=usePremiumTicket?`Đang dùng 1 vé Premium cho ${pack.name} · miễn phí.`:`Đang mở Premium ${pack.name} ×${safeCount} · ${money(cost)} xu.`;
+ else $('packShopStatus').textContent=`Pack Shop: Premium ×1/×5/×10 cho ${pack.name}. Standard đã mở trực tiếp ×${safeCount}.`;
+ setNotice(`✨ ${premium?'Premium Pack':'Standard Pack'} đang rung lên...`);
+ setTimeout(()=>{
+  const pulls=[];
+  for(let i=0;i<cardCount;i++){
+   const c=drawCard(premium);pulls.push(c);state.collection.unshift(c);
+   if(rarityIndex(c.rarity)>=1)state.daily.rare++;
+   if(!state.bestPull||rarityIndex(c.rarity)>rarityIndex(state.bestPull))state.bestPull=c.rarity;
+  }
+  state.opened+=cardCount;state.daily.opened+=safeCount;gainXP(safeCount*8);
+  $('packArt').classList.remove('shake');
+  const high=pulls.reduce((a,b)=>rarityIndex(a.rarity)>rarityIndex(b.rarity)?a:b);
+  $('stageText').textContent=`${pack.name} · ${premium?'PREMIUM':'STANDARD'} PACK OPENED!`;
+  $('results').classList.toggle('bulk-reveal',cardCount>20);
+  $('results').innerHTML=pulls.map(cardHTML).join('');
+  playUpoSound('flip');setTimeout(()=>$('results').classList.remove('bulk-reveal'),2300);
+  showApsCinematic(high);showPackCelebration(high);
+  setNotice(high.rarity==='Limited'?'🏆 LIMITED!!! THẺ GIỚI HẠN CỰC HIẾM!':high.rarity==='Transcendent'?'🌠 TRANSCENDENT PULL!!!':high.rarity==='Celestival'?'🌌 CELESTIVAL PULL!!!':high.rarity==='Secret'?'🌌 SECRET!!! KHÔNG THỂ TIN ĐƯỢC!':high.rarity==='Divine'?'💎 DIVINE PULL!':high.rarity==='Mythic'?'🔥 MYTHIC!!! QUÁ MAY MẮN!':high.rarity==='Legendary'?'👑 LEGENDARY PULL!':`${safeCount} ${premium?'Premium':'Standard'} pack đã mở · nhận ${cardCount} thẻ!`);
+  busy=false;['open1','open5','open10'].forEach(id=>$(id).disabled=false);
+  checkMissions();renderAll();save();
+ },850);
+}
 function cardPackKey(c){if(c?.eventId==='teacherday-2026')return 'teacher_event';if(c?.eventId==='cultureday-2026')return 'culture_event';return c.packKey&&DATA[c.packKey]?c.packKey:packKeyFromName(c.pack);}
 function getFiltered(){
  let list=[...state.collection];
@@ -1443,11 +1556,11 @@ function renderMarket(){const host=$('marketItems');if(!state.market||!Array.isA
 let performanceMode='auto';
 function applyPerformanceMode(mode,store=true){performanceMode=['auto','full','lite'].includes(mode)?mode:'auto';let lite=performanceMode==='lite';if(performanceMode==='auto'){const lowCPU=(navigator.hardwareConcurrency||4)<=4;let reduced=false;try{reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;}catch{}lite=lowCPU||reduced;}document.body.classList.toggle('performance-lite',lite);const select=$('performanceMode');if(select)select.value=performanceMode;if(store){try{localStorage.setItem('upo12_3_performance_mode',performanceMode);}catch{}}const status=$('packShopStatus');if(status)status.textContent=`Pack Shop: Premium ×1/×5/×10 cho ${DATA[state.selectedPack]?.name||'Pokémon'} · Số dư: ${money(state.coins)} xu. ×5 giảm 4%, ×10 giảm 8%. · Hiệu năng: ${lite?'tiết kiệm':'đầy đủ'}.`;}
 function initPerformanceMode(){let mode='auto';try{mode=localStorage.getItem('upo12_3_performance_mode')||'auto';}catch{}applyPerformanceMode(mode,false);}
-function packBundlePrice(pack,count,discount=0,premium=false){const unit=pack.cost*(premium?PREMIUM_PACK_PRICE_MULTIPLIER:1);return Math.floor(unit*count*(1-discount));}
+function packBundlePrice(pack,count,discount=0,premium=false){const applied=premium?adminPremiumDiscount(count):discount;const unit=pack.cost*(premium?adminPremiumMultiplier():1);return Math.floor(unit*count*(1-applied));}
 function renderPackShop(){
  const host=$('packShopGrid');
  if(!host)return;
- const counts=[{n:1,d:0},{n:5,d:.04},{n:10,d:.08}];
+ const counts=[{n:1,d:0},{n:5,d:adminPremiumDiscount(5)},{n:10,d:adminPremiumDiscount(10)}];
  host.innerHTML=Object.entries(DATA).map(([key,pack])=>{
   const buttons=counts.map(({n,d})=>{
    const price=packBundlePrice(pack,n,d,true);
@@ -1460,12 +1573,12 @@ function renderPackShop(){
    <h3>${escapeHTML(pack.name)}</h3>
    <p>CHỦ ĐỀ STANDARD · ${pack.cards.length} thẻ trong bộ sưu tập</p>
    <div class="pack-shop-select"><button type="button" data-shop-select="${escapeHTML(key)}" aria-pressed="${selected?'true':'false'}">${selected?'✓ ĐANG CHỌN':'CHỌN CHỦ ĐỀ PACK'}</button></div>
-   <div class="shop-tier premium-tier"><b>💎 PREMIUM PACK</b><small>${money(pack.cost*PREMIUM_PACK_PRICE_MULTIPLIER)} xu / pack · tỷ lệ hiếm cao hơn</small><div class="pack-shop-actions">${buttons}${ticketButton}</div></div>
+   <div class="shop-tier premium-tier"><b>💎 PREMIUM PACK</b><small>${money(pack.cost*adminPremiumMultiplier())} xu / pack · tỷ lệ hiếm cao hơn</small><div class="pack-shop-actions">${buttons}${ticketButton}</div></div>
   </article>`;
  }).join('');
  const selectedPack=DATA[state.selectedPack]||DATA.pokemon;
  const status=$('packShopStatus');
- if(status)status.textContent=`Pack đang chọn: ${selectedPack.name}. Premium ×1 / ×5 / ×10 · giá gấp ${PREMIUM_PACK_PRICE_MULTIPLIER} lần Standard. Gói ×5 tiết kiệm 4%, ×10 tiết kiệm 8%. Vé Premium còn: ${Number(state.premiumTickets||0)}. Standard ×1 / ×5 / ×10 mở trực tiếp ở khu vực chọn pack.`;
+ if(status)status.textContent=`Pack đang chọn: ${selectedPack.name}. Admin Economy ${activeGameEconomy?'revision '+activeGameEconomy.revision:'(mặc định)'} · Premium ×1 / ×5 / ×10 · hệ số ${adminPremiumMultiplier()} · giảm ×5 ${(adminPremiumDiscount(5)*100).toFixed(1)}%, ×10 ${(adminPremiumDiscount(10)*100).toFixed(1)}%. Vé Premium còn: ${Number(state.premiumTickets||0)}. Standard ×1 / ×5 / ×10 mở trực tiếp ở khu vực chọn pack.`;
  const ticketStatus=$('premiumTicketStatus');if(ticketStatus)ticketStatus.textContent=`🎟️ VÉ PREMIUM CÒN LẠI: ${Number(state.premiumTickets||0)} · Chọn bất kỳ 1 trong 6 chủ đề để dùng vé mở Premium ×1.`;
 }
 
@@ -2270,6 +2383,8 @@ function setupRivalFeatures(){
  $('rivalClearTeam').addEventListener('click',()=>{state.rival.selectedCardIds=[];renderUniversalTeam();save();});
  $('rivalClaimLogin').addEventListener('click',claimRivalLoginReward);
  $('newsOpen').addEventListener('click',()=>{$('newsModal').hidden=false;$('newsModal').setAttribute('aria-hidden','false');loadServerAnnouncements();playUpoSound('click');});
+ $('eventsOpen').addEventListener('click',()=>{$('opoTabMore').click();setTimeout(()=>{$('publisherEventsPanel')?.scrollIntoView({behavior:'smooth',block:'start'});loadServerEvents();},100);playUpoSound('click');});
+ $('serverEventRefresh').addEventListener('click',loadServerEvents);
  loadServerAnnouncements();setInterval(loadServerAnnouncements,60000);
  document.querySelectorAll('[data-close-news]').forEach(b=>b.addEventListener('click',()=>{$('newsModal').hidden=true;$('newsModal').setAttribute('aria-hidden','true');}));
  document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('newsModal').hidden=true;$('newsModal').setAttribute('aria-hidden','true');}});
@@ -2296,7 +2411,7 @@ function setupExchangeCenter(){
  showExchangeHub('home');
 }
 
-load();restorePlayerAccountSession().catch(error=>console.warn('[UPO Player Sync]',error));ensureWeekend129State();guideSetup();initPerformanceMode();$('performanceMode').addEventListener('change',e=>applyPerformanceMode(e.target.value));if(!state.daily||state.daily.date!==today())state.daily=freshDaily();if(!state.market||state.market.date!==today())state.market=freshMarket();migrateBossRaids();ensureStarterGift();choosePack(state.selectedPack in DATA?state.selectedPack:'pokemon');renderAll();save();restorePlayerTradeSession();initSaveProtection();document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});window.addEventListener('pagehide',save);
+load();loadServerEconomy().catch(error=>console.warn('[UPO Economy] Chưa tải được cấu hình Admin:',error));restorePlayerAccountSession().catch(error=>console.warn('[UPO Player Sync]',error));ensureWeekend129State();guideSetup();initPerformanceMode();$('performanceMode').addEventListener('change',e=>applyPerformanceMode(e.target.value));if(!state.daily||state.daily.date!==today())state.daily=freshDaily();if(!state.market||state.market.date!==today())state.market=freshMarket();migrateBossRaids();ensureStarterGift();choosePack(state.selectedPack in DATA?state.selectedPack:'pokemon');renderAll();save();restorePlayerTradeSession();initSaveProtection();document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});window.addEventListener('pagehide',save);
 
 
 // ---------------- PvP 8.0: rank, rarity skills and rewards ----------------
