@@ -1606,18 +1606,8 @@ const server = http.createServer(async (req, res) => {
           card_data: cardData
         }
       });
-      const inventoryRows = await supabaseRestRequest('upo_online_cards', {
-        select: 'power', user_id: 'eq.' + playerId, limit: '1000'
-      });
-      const inventoryCount = (inventoryRows || []).length;
-      const inventoryPower = (inventoryRows || []).reduce((sum, row) => sum + Number(row.power || 0), 0);
-      await supabaseRestRequest('upo_online_profiles', { on_conflict: 'user_id' }, {
-        method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal',
-        body: {
-          user_id: playerId, verified_card_count: inventoryCount,
-          verified_total_power: inventoryPower,
-          verified_inventory_updated_at: new Date().toISOString(), updated_at: new Date().toISOString()
-        }
+      await supabaseRestRequest('rpc/upo_refresh_online_profile', {}, {
+        method: 'POST', body: { p_user_id: playerId }
       });
       await adminAudit(user.id, 'custom_card.grant', 'custom_card', card.id, {
         card_id: card.card_id, player_id: playerId, instance_id: instanceId
