@@ -1249,6 +1249,9 @@ const server = http.createServer(async (req, res) => {
           return json(res, 429, { error: 'Bạn tiến hóa thẻ Online quá nhanh. Hãy thử lại sau.' });
         }
         const body = await readBody(req);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return json(res, 400, { error: 'Dữ liệu tiến hóa không hợp lệ.' });
+        }
         const cardInstanceId = String(body.card_instance_id || '').trim();
         const idempotencyKey = String(body.idempotency_key || '').trim();
         const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -1258,14 +1261,22 @@ const server = http.createServer(async (req, res) => {
         if (!uuidPattern.test(idempotencyKey)) {
           return json(res, 400, { error: 'Thiếu mã giao dịch chống trừ xu lặp. Hãy tạo idempotency_key dạng UUID.' });
         }
-        const result = await supabaseRestRequest('rpc/upo_online_evolve_card', {}, {
-          method: 'POST',
-          body: {
-            p_user_id: user.id,
-            p_idempotency_key: idempotencyKey,
-            p_card_instance_id: cardInstanceId
+        let result;
+        try {
+          result = await supabaseRestRequest('rpc/upo_online_evolve_card', {}, {
+            method: 'POST',
+            body: {
+              p_user_id: user.id,
+              p_idempotency_key: idempotencyKey,
+              p_card_instance_id: cardInstanceId
+            }
+          });
+        } catch (error) {
+          if (error.code === 'SUPABASE_DATA_API' && /upo_online_evolve_card|schema cache|function/i.test(String(error.message || ''))) {
+            return json(res, 503, { error: 'Chưa cài upo_online_evolution_v1.sql trong Supabase. Hãy cài migration sau upo_online_inventory_v1.sql.' });
           }
-        });
+          throw error;
+        }
         if (!result || result.ok !== true) {
           const code = result && result.error;
           const status = code === 'card_not_found' ? 404 :
