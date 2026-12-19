@@ -146,6 +146,30 @@ test('all inline game JavaScript parses without executing browser code', () => {
   assert.ok(checked >= 2, 'Expected to check the game and Online scripts.');
 });
 
+test('main game pack opening consumes the public Admin Economy configuration', () => {
+  const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, 'ultimate_pack_opener.html'), 'utf8');
+  assert.ok(server.includes("url.pathname === '/api/game/economy'"));
+  assert.ok(server.includes('premium_discount_5: economy.premium_discount_5'));
+  assert.ok(server.includes('standard_weights: economy.standard_weights'));
+  assert.ok(html.includes('function applyServerGameEconomy(config)'));
+  assert.ok(html.includes('WEIGHTS=standard;PREMIUM_WEIGHTS=premium;'));
+  assert.ok(html.includes('DATA[key].cost=prices[key]'));
+  assert.ok(html.includes('function adminPremiumDiscount(count)'));
+  assert.ok(html.includes('economyReady=false'));
+});
+
+test('publisher events are directly reachable and refresh from the public server feed', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'ultimate_pack_opener.html'), 'utf8');
+  const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+  assert.ok(html.includes('id="eventsOpen"'));
+  assert.ok(html.includes('id="publisherEventsPanel"'));
+  assert.ok(html.includes('id="serverEventRefresh"'));
+  assert.ok(server.includes("url.pathname === '/api/player/events'"));
+  assert.ok(server.includes("url.pathname === '/api/player/events/claim'"));
+  assert.ok(server.includes("'rpc/claim_server_event_v1'"));
+});
+
 test('password recovery has server-side Auth routes and a dedicated player UI', () => {
   const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
   const html = fs.readFileSync(path.join(__dirname, 'ultimate_pack_opener.html'), 'utf8');
