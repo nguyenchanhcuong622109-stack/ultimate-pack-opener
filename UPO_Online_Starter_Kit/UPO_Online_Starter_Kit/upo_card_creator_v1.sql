@@ -6,7 +6,7 @@ begin;
 
 -- Existing Card Creator table is retained. Its previous minimum Card ID length was 8;
 -- allow the current UPO-compatible format CUS-001 (7 chars), still validated by the server.
-do $
+do $$
 declare
   v_constraint record;
 begin
@@ -26,7 +26,7 @@ begin
     execute format('alter table public.upo_custom_cards drop constraint %I', v_constraint.conname);
   end loop;
 end;
-$;
+$$;
 
 alter table public.upo_custom_cards
   add constraint upo_custom_cards_card_id_v1_check
