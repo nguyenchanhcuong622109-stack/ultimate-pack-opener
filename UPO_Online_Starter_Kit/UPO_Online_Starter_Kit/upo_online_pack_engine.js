@@ -71,7 +71,23 @@ function createPackEngine(options = {}) {
     cardsByPack.set(packKey, cards);
   }
 
-  const powerRanges = database.power_ranges || {};
+  // Match the active UPO 13.1.x game code. The checked-in v12.8.4 JSON
+  // metadata still says Limited=400, but the live generatedPower() function
+  // uses Limited=600 under the current global POWER cap.
+  const powerRanges = {
+    Common: [50, 79],
+    Uncommon: [80, 119],
+    Rare: [120, 159],
+    Epic: [160, 199],
+    Legendary: [200, 239],
+    Mythic: [240, 279],
+    Divine: [280, 319],
+    Boss: [320, 339],
+    Secret: [330, 349],
+    Celestival: [350, 374],
+    Transcendent: [375, 399],
+    Limited: [600, 600]
+  };
   for (const rarity of RARITY_ORDER) {
     const range = powerRanges[rarity];
     if (!Array.isArray(range) || range.length !== 2 ||
