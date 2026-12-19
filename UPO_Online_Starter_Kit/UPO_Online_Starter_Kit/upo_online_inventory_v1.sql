@@ -120,8 +120,9 @@ begin
    where c.user_id = new.user_id;
 
   update public.upo_online_profiles
-     set total_power = least(calculated_power, 100000000)::integer,
-         card_count = least(calculated_count, 100000)::integer,
+     set verified_total_power = least(calculated_power, 100000000)::integer,
+         verified_card_count = least(calculated_count, 100000)::integer,
+         verified_inventory_updated_at = now(),
          updated_at = now()
    where user_id = new.user_id;
 
