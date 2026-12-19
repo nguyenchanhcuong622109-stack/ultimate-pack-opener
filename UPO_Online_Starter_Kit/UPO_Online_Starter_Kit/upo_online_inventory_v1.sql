@@ -87,6 +87,41 @@ end;
 $$;
 
 revoke all on function public.upo_recalculate_online_profile_power() from public, anon, authenticated;
+ 
+-- If a profile is created after reward cards have already been imported,
+-- initialize its aggregate once. This is INSERT-only to avoid recursive updates.
+create or replace function public.upo_initialize_online_profile_power()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $
+declare
+  calculated_power bigint;
+  calculated_count bigint;
+begin
+  select coalesce(sum(c.power), 0), count(*)
+    into calculated_power, calculated_count
+    from public.upo_online_cards c
+   where c.user_id = new.user_id;
+
+  update public.upo_online_profiles
+     set total_power = least(calculated_power, 100000000)::integer,
+         card_count = least(calculated_count, 100000)::integer,
+         updated_at = now()
+   where user_id = new.user_id;
+
+  return new;
+end;
+$;
+
+revoke all on function public.upo_initialize_online_profile_power() from public, anon, authenticated;
+
+drop trigger if exists upo_online_profile_initialize_power on public.upo_online_profiles;
+create trigger upo_online_profile_initialize_power
+after insert on public.upo_online_profiles
+for each row execute function public.upo_initialize_online_profile_power();
+
 
 drop trigger if exists upo_online_cards_recalculate_profile on public.upo_online_cards;
 create trigger upo_online_cards_recalculate_profile
