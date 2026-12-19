@@ -29,6 +29,9 @@ create table if not exists public.upo_online_cards (
 
 create index if not exists upo_online_cards_user_idx
   on public.upo_online_cards (user_id);
+alter table public.upo_online_cards
+  add column if not exists card_data jsonb not null default '{}'::jsonb;
+
 create index if not exists upo_online_cards_user_power_idx
   on public.upo_online_cards (user_id, power desc);
 create index if not exists upo_online_cards_user_card_idx
