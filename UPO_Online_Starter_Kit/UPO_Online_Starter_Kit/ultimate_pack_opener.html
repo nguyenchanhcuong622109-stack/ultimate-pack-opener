@@ -2568,6 +2568,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
     const token=session?.access_token||'';
     if(!token){clearOnlineViews('Đăng nhập tài khoản UPO để kết nối hồ sơ.');return;}
     activeSessionToken=token;
+    const toggle=byId('upoOnlinePublic');if(toggle)toggle.checked=false;
     const userId=session?.user?.id||'';
     if(status)status.textContent='Đang tải hồ sơ Online của tài khoản hiện tại...';
     for(const id of ['upoOnlineLeaderboard','upoOnlinePlayers']){
