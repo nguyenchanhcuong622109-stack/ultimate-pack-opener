@@ -29,6 +29,34 @@ alter table public.upo_custom_cards enable row level security;
 revoke all on table public.upo_custom_cards from anon, authenticated;
 grant select, insert, update, delete on table public.upo_custom_cards to service_role;
 
+-- Recalculate the authoritative Online inventory summary after Admin grants a card.
+create or replace function public.upo_refresh_online_profile(p_user_id uuid)
+returns void
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  if p_user_id is null then
+    raise exception 'Player id is required';
+  end if;
+  insert into public.upo_online_profiles (
+    user_id, verified_card_count, verified_total_power,
+    verified_inventory_updated_at, updated_at
+  )
+  select p_user_id, count(*)::integer, coalesce(sum(power),0)::integer, now(), now()
+    from public.upo_online_cards
+   where user_id = p_user_id
+  on conflict (user_id) do update
+    set verified_card_count = excluded.verified_card_count,
+        verified_total_power = excluded.verified_total_power,
+        verified_inventory_updated_at = excluded.verified_inventory_updated_at,
+        updated_at = excluded.updated_at;
+end;
+$$;
+revoke all on function public.upo_refresh_online_profile(uuid) from public, anon, authenticated;
+grant execute on function public.upo_refresh_online_profile(uuid) to service_role;
+
 -- Update already-owned instances in one database statement when Admin chooses that policy.
 -- Existing instance IDs, pack identity, variants, stars, and other per-instance fields are preserved.
 create or replace function public.upo_update_custom_card_instances(
@@ -64,18 +92,19 @@ begin
     into affected, affected_users
     from updated;
   if cardinality(affected_users) > 0 then
-    update public.upo_online_profiles profile
-       set verified_card_count = totals.card_count,
-           verified_total_power = totals.total_power,
-           verified_inventory_updated_at = now(),
-           updated_at = now()
-      from (
-        select user_id, count(*)::integer as card_count, coalesce(sum(power),0)::integer as total_power
-          from public.upo_online_cards
-         where user_id = any(affected_users)
-         group by user_id
-      ) totals
-     where profile.user_id = totals.user_id;
+    insert into public.upo_online_profiles (
+      user_id, verified_card_count, verified_total_power,
+      verified_inventory_updated_at, updated_at
+    )
+    select user_id, count(*)::integer, coalesce(sum(power),0)::integer, now(), now()
+      from public.upo_online_cards
+     where user_id = any(affected_users)
+     group by user_id
+    on conflict (user_id) do update
+      set verified_card_count = excluded.verified_card_count,
+          verified_total_power = excluded.verified_total_power,
+          verified_inventory_updated_at = excluded.verified_inventory_updated_at,
+          updated_at = excluded.updated_at;
   end if;
   return affected;
 end;
