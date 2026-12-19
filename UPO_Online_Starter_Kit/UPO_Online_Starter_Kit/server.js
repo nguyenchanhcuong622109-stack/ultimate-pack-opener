@@ -1170,7 +1170,7 @@ const server = http.createServer(async (req, res) => {
         const equippedTitle = cleanText(body.equipped_title, 40, 'TÂN BINH');
         const totalPower = Math.max(0, Math.min(100000000, Math.floor(Number(body.total_power) || 0)));
         const cardCount = Math.max(0, Math.min(100000, Math.floor(Number(body.card_count) || 0)));
-        const isPublic = body.is_public !== false;
+        const isPublic = body.is_public === true;
         const saved = await supabaseRestRequest('upo_online_profiles', { on_conflict: 'user_id' }, {
           method: 'POST',
           prefer: 'resolution=merge-duplicates,return=representation',
