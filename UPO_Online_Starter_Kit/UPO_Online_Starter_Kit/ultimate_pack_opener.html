@@ -271,6 +271,7 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
 .upo-online-evolution-summary small{display:block;color:#9fb4d3;font-size:10px}
 .upo-online-evolution-summary b{display:block;margin-top:4px;color:#e5f1ff;font-size:14px;overflow-wrap:anywhere}
 @media(max-width:620px){.upo-online-evolution-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.player-recovery-panel{margin-top:10px;padding:12px;border:1px solid #526991;border-radius:13px;background:linear-gradient(145deg,#1c2d4c,#101a30)}.player-recovery-panel input{display:block;width:100%;margin:7px 0;padding:11px 12px;border:1px solid #526991;border-radius:10px;background:#0f192e;color:#fff}.player-recovery-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}.player-recovery-actions button{flex:1;min-width:130px}
 </style>
 
 <style>
@@ -1010,7 +1011,18 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
     <input id="playerAccountPassword" type="password" maxlength="256" autocomplete="current-password" placeholder="Mật khẩu">
     <button type="button" id="playerLoginButton">ĐĂNG NHẬP</button>
     <button type="button" class="secondary" id="playerSignupButton">TẠO TÀI KHOẢN</button>
+    <button type="button" class="secondary" id="playerForgotPasswordButton">QUÊN MẬT KHẨU?</button>
    </div>
+   <section id="playerPasswordRecoveryPanel" class="player-recovery-panel" hidden>
+    <b>🔐 KHÔI PHỤC MẬT KHẨU</b>
+    <p class="tiny">Nhập mật khẩu mới sau khi mở liên kết được gửi tới email của bạn.</p>
+    <input id="playerNewPassword" type="password" maxlength="256" autocomplete="new-password" placeholder="Mật khẩu mới (ít nhất 8 ký tự)">
+    <input id="playerConfirmNewPassword" type="password" maxlength="256" autocomplete="new-password" placeholder="Nhập lại mật khẩu mới">
+    <div class="player-recovery-actions">
+     <button type="button" id="playerPasswordRecoverySubmit">LƯU MẬT KHẨU MỚI</button>
+     <button type="button" class="secondary" id="playerPasswordRecoveryCancel">HỦY</button>
+    </div>
+   </section>
    <div id="playerAccountControls" class="player-auth-fields" hidden>
     <span class="player-account-email" id="playerAccountEmailLabel"></span>
     <button type="button" id="playerSyncButton">🔄 ĐỒNG BỘ QUÀ</button>
@@ -1648,6 +1660,7 @@ function claimCultureMission(id){ensureCultureEventState();if(!isCultureEventAct
 
 const PLAYER_SESSION_KEY='upo_player_auth_session_v1';
 let playerSession=null;
+let playerPasswordRecoveryToken='';
 function readPlayerSession(){
  if(playerSession?.access_token)return playerSession;
  try{const raw=sessionStorage.getItem(PLAYER_SESSION_KEY);const parsed=raw?JSON.parse(raw):null;if(parsed&&parsed.access_token){playerSession=parsed;return parsed;}}catch{}
@@ -1690,7 +1703,8 @@ function renderPlayerAccount(){
  const session=readPlayerSession(),logged=!!session?.access_token;
  const badge=$('playerAuthBadge'),fields=$('playerLoginFields'),controls=$('playerAccountControls'),email=$('playerAccountEmailLabel');
  if(badge)badge.textContent=logged?'ĐÃ KẾT NỐI':'CHƯA ĐĂNG NHẬP';
- if(fields)fields.hidden=logged;
+ if(fields)fields.hidden=logged||!!playerPasswordRecoveryToken;
+ const recoveryPanel=$('playerPasswordRecoveryPanel');if(recoveryPanel)recoveryPanel.hidden=!playerPasswordRecoveryToken;
  if(controls)controls.hidden=!logged;
  if(email)email.textContent=session?.user?.email||'Tài khoản UPO đã đăng nhập';
 }
@@ -1784,6 +1798,82 @@ async function redeemUnifiedCode(){
   toast('🎟️ Redeem Code thành công!');
  }catch(error){if(status)status.textContent='❌ '+error.message;}
 }
+function cleanPlayerRecoveryUrl(){
+ try{
+  const clean=new URL(window.location.href);
+  clean.hash='';
+  clean.searchParams.delete('upo_recovery');
+  window.history.replaceState({},document.title,clean.pathname+clean.search);
+ }catch{}
+}
+function restorePlayerPasswordRecovery(){
+ const fragment=String(window.location.hash||'').replace(/^#/,'');
+ if(!fragment)return;
+ const params=new URLSearchParams(fragment);
+ const type=params.get('type');
+ if(type!=='recovery')return;
+ const accessToken=params.get('access_token')||'';
+ if(accessToken){
+  playerPasswordRecoveryToken=accessToken;
+  cleanPlayerRecoveryUrl();
+  renderPlayerAccount();
+  $('playerAccountStatus').textContent='✅ Liên kết hợp lệ. Hãy đặt mật khẩu mới cho tài khoản UPO.';
+  return;
+ }
+ if(params.get('error')||params.get('error_code')){
+  const code=String(params.get('error_code')||'');
+  cleanPlayerRecoveryUrl();
+  $('playerAccountStatus').textContent=/expired|invalid/i.test(code)
+   ?'❌ Liên kết khôi phục đã hết hạn hoặc đã được sử dụng. Hãy yêu cầu email mới.'
+   :'❌ Không thể xác minh liên kết khôi phục. Hãy yêu cầu email mới.';
+ }
+}
+async function playerRequestPasswordRecovery(){
+ const email=$('playerAccountEmail').value.trim().toLowerCase();
+ const status=$('playerAccountStatus'),button=$('playerForgotPasswordButton');
+ if(!email||!email.includes('@')){status.textContent='Nhập email tài khoản UPO trước khi khôi phục.';return;}
+ button.disabled=true;
+ status.textContent='Đang gửi yêu cầu khôi phục mật khẩu...';
+ try{
+  const response=await fetch('/api/auth/recover',{
+   method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({email}),cache:'no-store'
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'Chưa thể gửi email khôi phục.');
+  status.textContent='✅ '+(data.message||'Nếu email có tài khoản UPO, hướng dẫn khôi phục đã được gửi. Hãy kiểm tra hộp thư và mục Spam.');
+ }catch(error){status.textContent='❌ '+error.message;}
+ finally{button.disabled=false;}
+}
+async function playerCompletePasswordRecovery(){
+ const password=$('playerNewPassword').value;
+ const confirm=$('playerConfirmNewPassword').value;
+ const status=$('playerAccountStatus'),button=$('playerPasswordRecoverySubmit');
+ if(!playerPasswordRecoveryToken){status.textContent='❌ Liên kết khôi phục không hợp lệ hoặc đã hết hạn.';return;}
+ if(password.length<8){status.textContent='❌ Mật khẩu mới cần có ít nhất 8 ký tự.';return;}
+ if(password!==confirm){status.textContent='❌ Hai mật khẩu chưa trùng khớp.';return;}
+ button.disabled=true;status.textContent='Đang cập nhật mật khẩu...';
+ try{
+  const response=await fetch('/api/auth/password/update',{
+   method:'POST',
+   headers:{'Content-Type':'application/json',Authorization:'Bearer '+playerPasswordRecoveryToken},
+   body:JSON.stringify({password}),cache:'no-store'
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'Không thể cập nhật mật khẩu.');
+  playerPasswordRecoveryToken='';
+  $('playerNewPassword').value='';$('playerConfirmNewPassword').value='';
+  renderPlayerAccount();
+  status.textContent='✅ Đã đổi mật khẩu thành công. Hãy đăng nhập bằng mật khẩu mới.';
+ }catch(error){status.textContent='❌ '+error.message;}
+ finally{button.disabled=false;}
+}
+function cancelPlayerPasswordRecovery(){
+ playerPasswordRecoveryToken='';
+ $('playerNewPassword').value='';$('playerConfirmNewPassword').value='';
+ renderPlayerAccount();
+ $('playerAccountStatus').textContent='Đã hủy khôi phục. Bạn có thể đăng nhập hoặc yêu cầu email mới.';
+}
 async function playerLogin(){
  const email=$('playerAccountEmail').value.trim().toLowerCase(),password=$('playerAccountPassword').value;
  const status=$('playerAccountStatus');
@@ -1825,10 +1915,14 @@ let playerSyncInterval=null;
 function setupPlayerAccount(){
  $('playerLoginButton').addEventListener('click',playerLogin);
  $('playerSignupButton').addEventListener('click',playerSignup);
+ $('playerForgotPasswordButton').addEventListener('click',playerRequestPasswordRecovery);
+ $('playerPasswordRecoverySubmit').addEventListener('click',playerCompletePasswordRecovery);
+ $('playerPasswordRecoveryCancel').addEventListener('click',cancelPlayerPasswordRecovery);
  $('playerLogoutButton').addEventListener('click',playerLogout);
  $('playerSyncButton').addEventListener('click',async()=>{try{await syncServerPlayerRewards(true);await loadServerGifts();}catch(error){$('playerAccountStatus').textContent='❌ '+error.message;}});
  $('cultureCodeRedeem').addEventListener('click',redeemUnifiedCode);
  $('cultureCodeInput').addEventListener('keydown',event=>{if(event.key==='Enter')redeemUnifiedCode();});
+ restorePlayerPasswordRecovery();
  renderPlayerAccount();
  if(playerSyncInterval)clearInterval(playerSyncInterval);
  playerSyncInterval=setInterval(async()=>{if(document.hidden||!readPlayerSession())return;try{await syncServerPlayerRewards(false);await loadServerGifts();}catch(error){console.warn('[UPO Player Sync]',error);}},60000);
