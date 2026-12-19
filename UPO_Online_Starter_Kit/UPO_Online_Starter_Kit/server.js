@@ -387,7 +387,7 @@ const SUPABASE_URL = String(process.env.SUPABASE_URL || '').trim().replace(/\/+$
 const SUPABASE_PUBLISHABLE_KEY = String(process.env.SUPABASE_PUBLISHABLE_KEY || '').trim();
 const SUPABASE_SECRET_KEY = String(process.env.SUPABASE_SECRET_KEY || '').trim();
 const PUBLIC_APP_URL = String(process.env.PUBLIC_APP_URL || '').trim();
-const UPO_ENVIRONMENT = String(process.env.UPO_ENVIRONMENT || 'production').trim().toLowerCase() === 'preview' ? 'preview' : 'production';
+const UPO_ENVIRONMENT = String(process.env.UPO_ENVIRONMENT || (process.env.RENDER_SERVICE_ID === 'srv-dcj0ifuc6qcc739u8a20' ? 'preview' : 'production')).trim().toLowerCase() === 'preview' ? 'preview' : 'production';
 const ECONOMY_PACK_KEYS = ['pokemon','football','meme','basketball','anime_heroes','supercar'];
 const ECONOMY_RARITIES = ['Common','Uncommon','Rare','Epic','Legendary','Mythic','Divine','Secret','Celestival','Transcendent','Limited'];
 const DEFAULT_ECONOMY = {
