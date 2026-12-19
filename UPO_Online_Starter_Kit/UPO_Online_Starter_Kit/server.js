@@ -1046,11 +1046,25 @@ const server = http.createServer(async (req, res) => {
   // Public announcement feed: visibility is calculated from server time, independent of Admin being open.
   if (req.method === 'GET' && url.pathname === '/api/announcements') {
     const now = Date.now();
-    const rows = await supabaseRestRequest('server_announcements', { select: 'id,title,body,starts_at,ends_at,is_published', order: 'starts_at.asc', limit: '100' });
+    const serverTime = new Date(now).toISOString();
+    let rows = [];
+    try {
+      rows = await supabaseRestRequest('server_announcements', { select: 'id,title,body,starts_at,ends_at,is_published', order: 'starts_at.asc', limit: '100' });
+    } catch (error) {
+      // Announcements are optional: a missing Admin migration must not crash the whole game server.
+      console.error('[UPO Announcements] Feed unavailable:', error && error.message ? error.message : error);
+      return json(res, 200, {
+        ok: true,
+        server_time: serverTime,
+        timezone: 'Asia/Ho_Chi_Minh',
+        items: [],
+        degraded: true
+      });
+    }
     const items = (rows || []).filter(item => item.is_published === true &&
       (!item.starts_at || new Date(item.starts_at).getTime() <= now) &&
       (!item.ends_at || new Date(item.ends_at).getTime() > now));
-    return json(res, 200, { ok: true, server_time: new Date(now).toISOString(), timezone: 'Asia/Ho_Chi_Minh', items });
+    return json(res, 200, { ok: true, server_time: serverTime, timezone: 'Asia/Ho_Chi_Minh', items });
   }
 
   if (req.method === 'GET' && url.pathname === '/api/admin/announcements') {
