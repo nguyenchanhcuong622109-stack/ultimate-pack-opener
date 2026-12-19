@@ -33,6 +33,8 @@ create index if not exists upo_online_cards_user_power_idx
   on public.upo_online_cards (user_id, power desc);
 create index if not exists upo_online_cards_user_card_idx
   on public.upo_online_cards (user_id, card_id);
+create unique index if not exists upo_online_cards_source_unique_idx
+  on public.upo_online_cards (user_id, obtained_via, source_reference);
 
 alter table public.upo_online_cards enable row level security;
 revoke all on public.upo_online_cards from anon, authenticated;
