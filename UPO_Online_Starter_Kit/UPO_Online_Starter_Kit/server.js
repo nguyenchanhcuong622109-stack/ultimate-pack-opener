@@ -386,6 +386,7 @@ loadTournaments();
 const SUPABASE_URL = String(process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
 const SUPABASE_PUBLISHABLE_KEY = String(process.env.SUPABASE_PUBLISHABLE_KEY || '').trim();
 const SUPABASE_SECRET_KEY = String(process.env.SUPABASE_SECRET_KEY || '').trim();
+const PUBLIC_APP_URL = String(process.env.PUBLIC_APP_URL || '').trim();
 
 function isSupabaseConfigured() {
   try {
@@ -714,6 +715,105 @@ const server = http.createServer(async (req, res) => {
       configured: true,
       auth: authStatus
     });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/auth/recover') {
+    if (rateLimited(req, 'supabase-recovery', 3, 15 * 60_000)) {
+      return json(res, 429, { error: 'Bạn yêu cầu khôi phục quá nhanh. Hãy thử lại sau 15 phút nhé.' });
+    }
+    if (!isSupabaseConfigured()) return json(res, 503, { error: 'Supabase chưa được cấu hình đầy đủ trên máy chủ.' });
+
+    const body = await readBody(req);
+    const email = cleanText(body.email, 254).toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return json(res, 400, { error: 'Hãy nhập địa chỉ email hợp lệ.' });
+    }
+
+    let redirectTo;
+    try {
+      const publicUrl = new URL(PUBLIC_APP_URL);
+      if (publicUrl.protocol !== 'https:' || publicUrl.username || publicUrl.password) throw new Error('Invalid public URL');
+      redirectTo = new URL('/?upo_recovery=1', publicUrl.origin).toString();
+    } catch {
+      return json(res, 503, { error: 'Máy chủ chưa đặt PUBLIC_APP_URL hợp lệ cho liên kết khôi phục mật khẩu.' });
+    }
+
+    const endpoint = new URL('/auth/v1/recover', SUPABASE_URL);
+    endpoint.searchParams.set('redirect_to', redirectTo);
+    let response;
+    try {
+      response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { apikey: SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+        signal: AbortSignal.timeout(12000)
+      });
+    } catch {
+      return json(res, 502, { error: 'Không thể kết nối Supabase để gửi email khôi phục.' });
+    }
+
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (response.status === 429) {
+        return json(res, 429, { error: 'Supabase đang giới hạn email khôi phục. Hãy thử lại sau.' });
+      }
+      const detail = String(payload.msg || payload.message || payload.error_description || '');
+      if (response.status === 400 && /redirect|not allowed|allow.?list/i.test(detail)) {
+        return json(res, 503, { error: 'Chưa cho phép URL Preview trong Supabase Auth → URL Configuration → Redirect URLs.' });
+      }
+      console.error('[UPO Password Recovery] Supabase HTTP', response.status);
+      return json(res, 502, { error: 'Supabase chưa thể gửi email khôi phục lúc này.' });
+    }
+
+    // Always return the same result to avoid disclosing whether an email is registered.
+    return json(res, 200, {
+      ok: true,
+      message: 'Nếu email có tài khoản UPO, hướng dẫn khôi phục đã được gửi. Hãy kiểm tra hộp thư và mục Spam.'
+    });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/auth/password/update') {
+    if (rateLimited(req, 'supabase-password-update', 5, 15 * 60_000)) {
+      return json(res, 429, { error: 'Bạn thử đổi mật khẩu quá nhiều lần. Hãy thử lại sau.' });
+    }
+    const accessToken = bearerToken(req);
+    if (!accessToken) return json(res, 401, { error: 'Liên kết khôi phục không hợp lệ hoặc đã hết hạn.' });
+
+    const body = await readBody(req);
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (password.length < 8 || password.length > 256) {
+      return json(res, 400, { error: 'Mật khẩu mới cần có ít nhất 8 ký tự.' });
+    }
+
+    await supabaseAuthUser(accessToken);
+    let response;
+    try {
+      response = await fetch(new URL('/auth/v1/user', SUPABASE_URL), {
+        method: 'PUT',
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          Authorization: 'Bearer ' + accessToken,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ password }),
+        signal: AbortSignal.timeout(12000)
+      });
+    } catch {
+      return json(res, 502, { error: 'Không thể kết nối Supabase để cập nhật mật khẩu.' });
+    }
+
+    if (response.status === 401 || response.status === 403) {
+      return json(res, 401, { error: 'Liên kết khôi phục không hợp lệ hoặc đã hết hạn. Hãy yêu cầu email mới.' });
+    }
+    if (response.status === 400 || response.status === 422) {
+      return json(res, 400, { error: 'Mật khẩu mới chưa đáp ứng yêu cầu bảo mật của Supabase.' });
+    }
+    if (!response.ok) {
+      console.error('[UPO Password Update] Supabase HTTP', response.status);
+      return json(res, 502, { error: 'Supabase chưa thể cập nhật mật khẩu lúc này.' });
+    }
+
+    return json(res, 200, { ok: true, message: 'Mật khẩu đã được cập nhật.' });
   }
 
   if (req.method === 'POST' && url.pathname === '/api/auth/login') {
