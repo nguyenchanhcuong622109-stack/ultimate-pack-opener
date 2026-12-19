@@ -1010,6 +1010,13 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
  </div>
 </section>
 
+<section class="panel section" id="customCardCatalogPanel">
+ <div class="collectionhead"><h2>🎴 CUSTOM CARD CATALOG · DANH MỤC THẺ TÙY CHỈNH</h2><span class="achievement">UPO CARD CREATOR</span></div>
+ <p class="tiny">Những thẻ được nhà phát hành công khai trong danh mục chung. Thẻ có thể được phát qua pack hoặc trao trực tiếp.</p>
+ <div id="customCardCatalogStatus" class="notice">Đang tải danh mục thẻ tùy chỉnh...</div>
+ <div id="customCardCatalogList" class="collection-grid"></div>
+</section>
+
 <section class="panel section player-services-panel" id="playerServicesPanel" aria-label="Trung tâm quà tặng, mã quà và cửa hàng xu">
   <div class="collectionhead"><h2>🎁 PLAYER SERVICES · TRUNG TÂM TIỆN ÍCH</h2><span class="achievement">GIFT CENTER · REDEEM · COIN SHOP</span></div>
   <p class="tiny player-services-intro">Tin tức và quà nhà phát hành công khai cho tất cả mọi người. Nhận quà không cần email/mật khẩu; Redeem Code và ví Online vẫn gắn với hồ sơ UPO.</p>
@@ -3378,5 +3385,32 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
 
 
 
+<script>
+(function(){
+ const root=document.getElementById("customCardCatalogList"),status=document.getElementById("customCardCatalogStatus");
+ if(!root||!status)return;
+ const labels={pokemon:"Pokémon",football:"Football",meme:"Meme",basketball:"Basketball",anime_heroes:"Anime Heroes",supercar:"Supercar"};
+ async function load(){
+  try{
+   const response=await fetch("/api/player/custom-cards",{cache:"no-store"});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok)throw new Error(data.error||"Không tải được danh mục.");
+   const cards=Array.isArray(data.items)?data.items:[];
+   root.replaceChildren();
+   if(!cards.length){status.textContent="Hiện chưa có thẻ tùy chỉnh nào được phát hành vào danh mục chung.";return;}
+   status.textContent="Danh mục đang có "+cards.length+" thẻ tùy chỉnh.";
+   cards.forEach(card=>{
+    const item=document.createElement("article");item.className="collection-card";
+    const emoji=document.createElement("div");emoji.className="card-emoji";emoji.textContent=card.emoji||"🎴";
+    const name=document.createElement("strong");name.textContent=card.name||"Custom Card";
+    const detail=document.createElement("div");detail.className="tiny";detail.textContent=(card.rarity||"") + " · POWER " + Number(card.power||0);
+    const packs=document.createElement("div");packs.className="tiny";packs.textContent=(card.pack_keys||[]).map(k=>labels[k]||k).join(", ")||"CUSTOM";
+    item.append(emoji,name,detail,packs);root.appendChild(item);
+   });
+  }catch(error){status.textContent="Danh mục thẻ tùy chỉnh chưa tải được: "+error.message;}
+ }
+ load();
+})();
+</script>
 </body></html>
 
