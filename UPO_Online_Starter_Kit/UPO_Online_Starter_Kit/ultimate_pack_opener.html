@@ -1393,13 +1393,13 @@ function packKeyFromName(packName){return Object.keys(DATA).find(k=>DATA[k].name
 function cardSellValue(c){return Math.floor((SELL[c.rarity]||10)*(VARIANT_MULTIPLIER[c.variant||'Normal']||1));}
 function cardExchangeValue(c){return Math.floor((EXCHANGE_BASE[c.rarity]||1)*(VARIANT_MULTIPLIER[c.variant||'Normal']||1));}
 function sourceRarityFor(rarity){return HIGH_PRINT_TIERS.has(rarity)?'*':rarity;}
-let UPO_CUSTOM_CARD_CATALOG=[];
+let UPO_CUSTOM_CARD_CATALOG=[],UPO_CUSTOM_CARD_PACKS=[];
 function cardsForRarity(packKey,rarity){if(!DATA[packKey])return [];if(rarity==='Limited')return DATA[packKey].cards.filter(c=>c[2]==='Limited');const source=sourceRarityFor(rarity);return source==='*'?DATA[packKey].cards.filter(c=>c[2]!=='Limited') : DATA[packKey].cards.filter(c=>c[2]===source);}
 function cardFromTuple(c,packKey,variant='Normal',rarityOverride){const meta=c[3]||{};const rarity=rarityOverride||c[2];const basePower=c[0]==='ChatGPT Companion'?178:generatedPower(rarity);return {id:(crypto.randomUUID?crypto.randomUUID():`${Date.now()}-${Math.random()}`),cardId:meta.cardId||`${packKey}-${c[0]}`,name:c[0],emoji:c[1],rarity,pack:DATA[packKey].name,packKey,fav:false,favorite:false,power:basePower,basePower,starLevel:1,evolutionLevel:1,variant,description:meta.description||`${c[0]} là thẻ sưu tập thuộc ${DATA[packKey].name}.`,visualMotif:meta.visualMotif||'',animationId:meta.animationId||`UAS-${String(packKey).toUpperCase()}-${String(c[0]).toUpperCase().replace(/[^A-Z0-9]+/g,'-')}`,animationScene:meta.animationScene||`${c[0]} xuất hiện trong một cảnh riêng của ${DATA[packKey].name}; ánh sáng và nền chuyển động quanh nhân vật trước khi dừng ở tư thế trưng bày thẻ.`,animationDurationMs:meta.animationDurationMs||5000};}
 function drawCard(premium=false){
  const packKey=state.selectedPack in DATA?state.selectedPack:'pokemon';const pack=DATA[packKey];
  const rolled=rollRarity(!!premium,packKey);
- const candidates=UPO_CUSTOM_CARD_CATALOG.filter(card=>card&&card.is_active===true&&Array.isArray(card.pack_rules)&&card.rarity===rolled.rarity)
+ const candidates=UPO_CUSTOM_CARD_PACKS.filter(card=>card&&card.is_active===true&&Array.isArray(card.pack_rules)&&card.rarity===rolled.rarity)
   .map(card=>({card,rule:card.pack_rules.find(rule=>rule&&rule.pack_key===packKey)}))
   .filter(entry=>entry.rule&&Number(entry.rule.drop_weight)>0);
  const totalWeight=Math.min(100,candidates.reduce((sum,entry)=>sum+(Number(entry.rule.drop_weight)||0),0));
@@ -3417,6 +3417,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(data.error||'Không tải được Custom Card Catalog.');
   UPO_CUSTOM_CARD_CATALOG=Array.isArray(data.items)?data.items:[];
+  UPO_CUSTOM_CARD_PACKS=Array.isArray(data.pack_cards)?data.pack_cards:[];
   const updates=Array.isArray(data.owned_updates)?data.owned_updates:[];
   const byId=new Map(updates.map(card=>[card.card_id,card]));
   let changed=false;
