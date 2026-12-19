@@ -1604,13 +1604,18 @@ function readPlayerSession(){
  try{const raw=sessionStorage.getItem(PLAYER_SESSION_KEY);const parsed=raw?JSON.parse(raw):null;if(parsed&&parsed.access_token){playerSession=parsed;return parsed;}}catch{}
  return null;
 }
+function notifyPlayerSessionChanged(){
+ try{window.dispatchEvent(new Event('upo:session-changed'));}catch{}
+}
 function writePlayerSession(value){
  playerSession=value;
  try{sessionStorage.setItem(PLAYER_SESSION_KEY,JSON.stringify(value));}catch{}
+ notifyPlayerSessionChanged();
 }
 function clearPlayerSession(){
  playerSession=null;
  try{sessionStorage.removeItem(PLAYER_SESSION_KEY);}catch{}
+ notifyPlayerSessionChanged();
 }
 async function playerApiRequest(path,options={},retried=false){
  const session=readPlayerSession();
@@ -2542,6 +2547,41 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
   const byId=id=>document.getElementById(id);
   const status=byId('upoOnlineProfileStatus');
   const sessionReady=()=>typeof readPlayerSession==='function'&&!!readPlayerSession()?.access_token;
+  let activeSessionToken='';
+  function clearOnlineViews(message){
+    activeSessionToken='';
+    for(const id of ['upoOnlineLeaderboard','upoOnlinePlayers']){
+      const host=byId(id);if(host)host.textContent='Đăng nhập để tải dữ liệu.';
+    }
+    const toggle=byId('upoOnlinePublic');if(toggle)toggle.checked=true;
+    if(status)status.textContent=message||'Đăng nhập tài khoản UPO để kết nối hồ sơ.';
+  }
+  async function handleOnlineSessionChanged(){
+    const session=typeof readPlayerSession==='function'?readPlayerSession():null;
+    const token=session?.access_token||'';
+    if(!token){clearOnlineViews('Đăng nhập tài khoản UPO để kết nối hồ sơ.');return;}
+    activeSessionToken=token;
+    const userId=session?.user?.id||'';
+    if(status)status.textContent='Đang tải hồ sơ Online của tài khoản hiện tại...';
+    for(const id of ['upoOnlineLeaderboard','upoOnlinePlayers']){
+      const host=byId(id);if(host)host.textContent='Nhấn nút tải để xem dữ liệu.';
+    }
+    try{
+      const data=await playerApiRequest('/api/online/profile');
+      const current=typeof readPlayerSession==='function'?readPlayerSession():null;
+      if(!current?.access_token||current.access_token!==token||(userId&&current.user?.id!==userId))return;
+      const profile=data.profile;
+      const toggle=byId('upoOnlinePublic');
+      if(profile&&toggle)toggle.checked=profile.is_public!==false;
+      if(status)status.textContent=profile
+        ?(profile.is_public?'✅ Đã tìm thấy hồ sơ Online công khai của tài khoản này.':'🔒 Hồ sơ Online hiện đang ở chế độ riêng tư.')
+        :'Chưa có hồ sơ Online. Nhấn ĐỒNG BỘ HỒ SƠ để tạo hồ sơ.';
+    }catch(error){
+      const current=typeof readPlayerSession==='function'?readPlayerSession():null;
+      if(current?.access_token===token&&status)status.textContent='Chưa tải được hồ sơ Online: '+error.message;
+    }
+  }
+  window.addEventListener('upo:session-changed',handleOnlineSessionChanged);
   function renderRows(targetId,items,ranked){
     const host=byId(targetId);if(!host)return;
     host.replaceChildren();
@@ -2599,7 +2639,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
     finally{button.disabled=false;}
   });
   byId('upoOnlineSearch')?.addEventListener('keydown',event=>{if(event.key==='Enter')byId('upoOnlineSearchButton')?.click();});
-  if(status&&!sessionReady())status.textContent='Đăng nhập tài khoản UPO để đồng bộ hồ sơ và sử dụng danh sách Online.';
+  handleOnlineSessionChanged();
 })();
 </script>
 
