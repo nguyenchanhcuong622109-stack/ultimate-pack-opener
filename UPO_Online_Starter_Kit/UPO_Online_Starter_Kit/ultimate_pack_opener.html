@@ -1700,12 +1700,12 @@ async function playerApiRequest(path,options={},retried=false){
  return data;
 }
 function renderPlayerAccount(){
- const session=readPlayerSession(),logged=!!session?.access_token;
+ const session=readPlayerSession(),logged=!!session?.access_token,recovering=!!playerPasswordRecoveryToken;
  const badge=$('playerAuthBadge'),fields=$('playerLoginFields'),controls=$('playerAccountControls'),email=$('playerAccountEmailLabel');
- if(badge)badge.textContent=logged?'ĐÃ KẾT NỐI':'CHƯA ĐĂNG NHẬP';
- if(fields)fields.hidden=logged||!!playerPasswordRecoveryToken;
- const recoveryPanel=$('playerPasswordRecoveryPanel');if(recoveryPanel)recoveryPanel.hidden=!playerPasswordRecoveryToken;
- if(controls)controls.hidden=!logged;
+ if(badge)badge.textContent=recovering?'KHÔI PHỤC MẬT KHẨU':(logged?'ĐÃ KẾT NỐI':'CHƯA ĐĂNG NHẬP');
+ if(fields)fields.hidden=logged||recovering;
+ const recoveryPanel=$('playerPasswordRecoveryPanel');if(recoveryPanel)recoveryPanel.hidden=!recovering;
+ if(controls)controls.hidden=!logged||recovering;
  if(email)email.textContent=session?.user?.email||'Tài khoản UPO đã đăng nhập';
 }
 function playerRewardText(rewards){
@@ -1863,6 +1863,7 @@ async function playerCompletePasswordRecovery(){
   if(!response.ok)throw new Error(data.error||'Không thể cập nhật mật khẩu.');
   playerPasswordRecoveryToken='';
   $('playerNewPassword').value='';$('playerConfirmNewPassword').value='';
+  clearPlayerSession();
   renderPlayerAccount();
   status.textContent='✅ Đã đổi mật khẩu thành công. Hãy đăng nhập bằng mật khẩu mới.';
  }catch(error){status.textContent='❌ '+error.message;}
