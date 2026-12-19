@@ -1143,6 +1143,67 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  // UPO Online Directory V1. Isolated from Admin and existing gameplay APIs.
+  if (url.pathname.startsWith('/api/online/')) {
+    try {
+      const user = await authenticatedSupabaseUser(req);
+
+      if (req.method === 'GET' && url.pathname === '/api/online/profile') {
+        const rows = await supabaseRestRequest('upo_online_profiles', {
+          select: 'user_id,display_name,avatar,frame,equipped_title,total_power,card_count,is_public,updated_at',
+          user_id: 'eq.' + user.id,
+          limit: '1'
+        });
+        return json(res, 200, { ok: true, profile: (rows || [])[0] || null });
+      }
+
+      if (req.method === 'PUT' && url.pathname === '/api/online/profile') {
+        if (rateLimited(req, 'online-profile-save', 20, 60_000)) {
+          return json(res, 429, { error: 'Bạn cập nhật hồ sơ quá nhanh. Hãy thử lại sau.' });
+        }
+        const body = await readBody(req);
+        const displayName = cleanText(body.display_name, 22, 'UPO PLAYER');
+        const avatar = cleanText(body.avatar, 8, '👑');
+        const frame = ['classic', 'gold', 'aurora', 'dongson'].includes(body.frame) ? body.frame : 'classic';
+        const equippedTitle = cleanText(body.equipped_title, 40, 'TÂN BINH');
+        const totalPower = Math.max(0, Math.min(10000000, Math.floor(Number(body.total_power) || 0)));
+        const cardCount = Math.max(0, Math.min(100000, Math.floor(Number(body.card_count) || 0)));
+        const isPublic = body.is_public !== false;
+        const saved = await supabaseRestRequest('upo_online_profiles', { on_conflict: 'user_id' }, {
+          method: 'POST',
+          prefer: 'resolution=merge-duplicates,return=representation',
+          body: {
+            user_id: user.id, display_name: displayName, avatar, frame,
+            equipped_title: equippedTitle, total_power: totalPower,
+            card_count: cardCount, is_public: isPublic, updated_at: new Date().toISOString()
+          }
+        });
+        return json(res, 200, { ok: true, profile: (saved || [])[0] || null });
+      }
+
+      if (req.method === 'GET' && (url.pathname === '/api/online/players' || url.pathname === '/api/online/leaderboard')) {
+        if (rateLimited(req, 'online-directory-read', 60, 60_000)) {
+          return json(res, 429, { error: 'Bạn tải danh sách quá nhanh. Hãy thử lại sau.' });
+        }
+        const leaderboard = url.pathname.endsWith('/leaderboard');
+        const query = {
+          select: 'user_id,display_name,avatar,frame,equipped_title,total_power,card_count,updated_at',
+          is_public: 'eq.true',
+          order: leaderboard ? 'total_power.desc,updated_at.desc' : 'display_name.asc',
+          limit: String(Math.max(1, Math.min(50, Number(url.searchParams.get('limit')) || 30)))
+        };
+        const search = cleanText(url.searchParams.get('q'), 22);
+        if (!leaderboard && search) query.display_name = 'ilike.*' + search.replace(/[%,()]/g, '') + '*';
+        const rows = await supabaseRestRequest('upo_online_profiles', query);
+        return json(res, 200, { ok: true, items: rows || [], mode: leaderboard ? 'reported_power' : 'directory' });
+      }
+
+      return json(res, 404, { error: 'Không tìm thấy API Online này.' });
+    } catch (error) {
+      return json(res, error.status || 500, { error: error.message || 'Không thể tải UPO Online.' });
+    }
+  }
+
   pruneRooms();
 
   if (req.method === 'GET' && url.pathname === '/api/rooms/public') {
