@@ -17,7 +17,7 @@ create table if not exists public.upo_online_profiles (
     check (total_power between 0 and 100000000),
   card_count integer not null default 0
     check (card_count between 0 and 100000),
-  is_public boolean not null default true,
+  is_public boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -29,6 +29,8 @@ create index if not exists upo_online_profiles_power_idx
 create index if not exists upo_online_profiles_name_idx
   on public.upo_online_profiles (lower(display_name))
   where is_public = true;
+
+alter table public.upo_online_profiles alter column is_public set default false;
 
 alter table public.upo_online_profiles enable row level security;
 revoke all on table public.upo_online_profiles from anon, authenticated;
