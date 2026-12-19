@@ -1166,7 +1166,7 @@ const server = http.createServer(async (req, res) => {
         const avatar = cleanText(body.avatar, 8, '👑');
         const frame = ['classic', 'gold', 'aurora', 'dongson'].includes(body.frame) ? body.frame : 'classic';
         const equippedTitle = cleanText(body.equipped_title, 40, 'TÂN BINH');
-        const totalPower = Math.max(0, Math.min(10000000, Math.floor(Number(body.total_power) || 0)));
+        const totalPower = Math.max(0, Math.min(100000000, Math.floor(Number(body.total_power) || 0)));
         const cardCount = Math.max(0, Math.min(100000, Math.floor(Number(body.card_count) || 0)));
         const isPublic = body.is_public !== false;
         const saved = await supabaseRestRequest('upo_online_profiles', { on_conflict: 'user_id' }, {
@@ -1187,13 +1187,13 @@ const server = http.createServer(async (req, res) => {
         }
         const leaderboard = url.pathname.endsWith('/leaderboard');
         const query = {
-          select: 'user_id,display_name,avatar,frame,equipped_title,total_power,card_count,updated_at',
+          select: 'display_name,avatar,frame,equipped_title,total_power,card_count',
           is_public: 'eq.true',
           order: leaderboard ? 'total_power.desc,updated_at.desc' : 'display_name.asc',
           limit: String(Math.max(1, Math.min(50, Number(url.searchParams.get('limit')) || 30)))
         };
         const search = cleanText(url.searchParams.get('q'), 22);
-        if (!leaderboard && search) query.display_name = 'ilike.*' + search.replace(/[%,()]/g, '') + '*';
+        if (!leaderboard && search) query.display_name = 'ilike.*' + search.replace(/[^\\p{L}\\p{N} _-]/gu, '') + '*';
         const rows = await supabaseRestRequest('upo_online_profiles', query);
         return json(res, 200, { ok: true, items: rows || [], mode: leaderboard ? 'reported_power' : 'directory' });
       }
