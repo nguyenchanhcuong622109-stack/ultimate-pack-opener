@@ -995,7 +995,7 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
  </div>
  <div id="exchangeItemsDestination" class="exchange-destination" hidden>
   <div class="collectionhead"><h3>🎒 TRAO ĐỔI VẬT PHẨM</h3><button type="button" class="secondary" id="exchangeItemsBack">← QUAY LẠI</button></div>
-  <div class="exchange-info"><b>⚡ GIAO DỊCH ĐẶC BIỆT: TRIPLE PIKACHU</b><p>Đổi 1 thẻ Pikachu gốc (Pokémon · Common) để nhận thẻ Triple Pikachu độc quyền. Chỉ thẻ Pikachu chưa khóa mới được dùng. Triple Pikachu không xuất hiện trong bất kỳ pack nào.</p></div>
+  <div class="exchange-info"><b>⚡ GIAO DỊCH ĐẶC BIỆT: TRIPLE PIKACHU</b><p>Đổi 3 thẻ Pikachu gốc (Pokémon · Common) để nhận thẻ Triple Pikachu độc quyền. Chỉ thẻ Pikachu chưa khóa mới được dùng. Triple Pikachu không xuất hiện trong bất kỳ pack nào.</p></div>
   <div class="exchange-special-card">
    <div class="exchange-special-preview"><span>⚡⚡⚡</span><b>TRIPLE PIKACHU</b><small>LIMITED · POWER 600</small></div>
    <div class="exchange-special-details"><b>Yêu cầu: 1 × Pikachu</b><p id="exchangeTriplePikachuStatus" class="tiny" aria-live="polite">Đang kiểm tra bộ sưu tập...</p><button type="button" class="green" id="exchangeTriplePikachuButton" disabled>⚡ ĐỔI 1 PIKACHU → TRIPLE PIKACHU</button></div>
@@ -2415,16 +2415,15 @@ function renderTriplePikachuExchange(){
  const available=state.collection.filter(c=>c.name==='Pikachu'&&(c.packKey==='pokemon'||c.pack===DATA.pokemon.name)&&!c.fav);
  const locked=state.collection.filter(c=>c.name==='Pikachu'&&(c.packKey==='pokemon'||c.pack===DATA.pokemon.name)&&!!c.fav);
  status.textContent=available.length
-  ?'Bạn có '+available.length+' Pikachu có thể đổi'+(locked.length?' · '+locked.length+' Pikachu đang khóa, không thể dùng.':'')+'. Mỗi giao dịch tiêu hao 1 Pikachu.'
+  ?'Bạn có '+available.length+' Pikachu có thể đổi'+(locked.length?' · '+locked.length+' Pikachu đang khóa, không thể dùng.':'')+'. Mỗi giao dịch tiêu hao đúng 3 Pikachu.'
   :'Bạn chưa có Pikachu chưa khóa. Hãy sở hữu Pikachu trong pack Pokémon để mở khóa giao dịch.'+(locked.length?' Hiện có '+locked.length+' Pikachu đang khóa.':'');
- button.disabled=available.length<1;
+ button.disabled=available.length<3;
 }
 function exchangeTriplePikachu(){
- const index=state.collection.findIndex(c=>c.name==='Pikachu'&&(c.packKey==='pokemon'||c.pack===DATA.pokemon.name)&&!c.fav);
- if(index<0){renderTriplePikachuExchange();toast('Bạn cần 1 thẻ Pikachu chưa khóa để trao đổi.');return;}
- const source=state.collection[index];
- if(!window.confirm('Đổi 1 Pikachu Pokémon (Common) lấy Triple Pikachu (Limited · POWER 600)?\\n\\nThẻ Pikachu đã chọn sẽ bị tiêu hao.'))return;
- state.collection.splice(index,1);
+ const indexes=state.collection.map((c,i)=>({c,i})).filter(x=>x.c.name==='Pikachu'&&(x.c.packKey==='pokemon'||x.c.pack===DATA.pokemon.name)&&!x.c.fav).slice(0,3).map(x=>x.i);
+ if(indexes.length<3){renderTriplePikachuExchange();toast('Bạn cần đủ 3 thẻ Pikachu Common chưa khóa để trao đổi.');return;}
+ if(!window.confirm('Đổi 3 Pikachu Pokémon (Common) lấy Triple Pikachu (Limited · POWER 600)?\\n\\nThẻ Pikachu đã chọn sẽ bị tiêu hao.'))return;
+ indexes.sort((a,b)=>b-a).forEach(i=>state.collection.splice(i,1));
  const special={
   id:(crypto.randomUUID?crypto.randomUUID():`triple-pikachu-${Date.now()}-${Math.random().toString(36).slice(2)}`),
   cardId:'UPO-SPECIAL-TRIPLE-PIKACHU',name:'Triple Pikachu',emoji:'⚡⚡⚡',
