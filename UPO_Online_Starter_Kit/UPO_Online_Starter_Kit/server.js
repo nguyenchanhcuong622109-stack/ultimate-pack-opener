@@ -1170,7 +1170,7 @@ const server = http.createServer(async (req, res) => {
           const cardId = cleanText(card.cardId || card.card_id, 100);
           const packKey = cleanText(card.packKey || card.pack_key, 40);
           const rarity = cleanText(card.rarity, 24);
-          const variant = ['Normal','Foil','Holographic','Animated'].includes(card.variant) ? card.variant : 'Normal';
+          const variant = ['Normal','Foil','Holographic','Animated','Aurora','Glitch'].includes(card.variant) ? card.variant : 'Normal';
           const power = Number(card.power ?? card.basePower ?? card.base_power);
           const starLevel = Number(card.starLevel ?? card.star_level ?? 1);
           const obtainedVia = receipt.source_type === 'server_gift' ? 'gift' :
