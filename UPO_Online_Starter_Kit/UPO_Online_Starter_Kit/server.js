@@ -1164,6 +1164,9 @@ const server = http.createServer(async (req, res) => {
           return json(res, 429, { error: 'Bạn cập nhật hồ sơ quá nhanh. Hãy thử lại sau.' });
         }
         const body = await readBody(req);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return json(res, 400, { error: 'Dữ liệu hồ sơ không hợp lệ.' });
+        }
         const displayName = cleanText(body.display_name, 22, 'UPO PLAYER');
         const avatar = cleanText(body.avatar, 8, '👑');
         const frame = ['classic', 'gold', 'aurora', 'dongson'].includes(body.frame) ? body.frame : 'classic';
