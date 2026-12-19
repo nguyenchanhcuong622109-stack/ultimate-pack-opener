@@ -489,6 +489,87 @@ async function supabaseRestRequest(resource, query = {}, options = {}) {
 }
 
 
+// Online pack economy. This operates only on the server-owned Online wallet/inventory;
+// the browser's existing local save and local Coins are never read or overwritten.
+const ONLINE_PACK_COSTS = Object.freeze({
+  pokemon: 100, football: 150, meme: 75, basketball: 125,
+  anime_heroes: 188, supercar: 188
+});
+const ONLINE_STANDARD_WEIGHTS = [
+  ['Common',35],['Uncommon',23],['Rare',20],['Epic',12],['Legendary',6],
+  ['Mythic',2.5],['Divine',0.9],['Secret',0.45],['Celestival',0.12],
+  ['Transcendent',0.025],['Limited',0.005]
+];
+const ONLINE_PREMIUM_WEIGHTS = [
+  ['Common',34],['Uncommon',24],['Rare',18.5],['Epic',11.5],['Legendary',7],
+  ['Mythic',3],['Divine',1.2],['Secret',0.55],['Celestival',0.18],
+  ['Transcendent',0.05],['Limited',0.02]
+];
+const ONLINE_VARIANT_WEIGHTS = [
+  ['Normal',88.5],['Foil',7],['Holographic',2.5],['Animated',0.5],['Aurora',1],['Glitch',0.5]
+];
+const ONLINE_POWER_RANGES = {
+  Common:[50,79],Uncommon:[80,119],Rare:[120,159],Epic:[160,199],
+  Legendary:[200,239],Mythic:[240,279],Divine:[280,319],Boss:[320,339],
+  Secret:[330,349],Celestival:[350,374],Transcendent:[375,399],Limited:[600,600]
+};
+function onlineWeightedPick(entries) {
+  const total = entries.reduce((sum, entry) => sum + entry[1], 0);
+  let roll = (crypto.randomInt(Math.max(1, Math.floor(total * 1000))) / 1000);
+  for (const [value, weight] of entries) {
+    roll -= weight;
+    if (roll < 0) return value;
+  }
+  return entries[entries.length - 1][0];
+}
+function onlineRollRarity(premium, pity) {
+  let options = premium ? ONLINE_PREMIUM_WEIGHTS : ONLINE_STANDARD_WEIGHTS;
+  if (pity.mythic >= 99) {
+    options = options.filter(([rarity]) => RARITIES.indexOf(rarity) >= RARITIES.indexOf('Mythic'));
+  } else if (pity.legend >= 19) {
+    options = options.filter(([rarity]) => RARITIES.indexOf(rarity) >= RARITIES.indexOf('Legendary'));
+  }
+  const rarity = onlineWeightedPick(options);
+  pity.legend = RARITIES.indexOf(rarity) >= RARITIES.indexOf('Legendary') ? 0 : pity.legend + 1;
+  pity.mythic = RARITIES.indexOf(rarity) >= RARITIES.indexOf('Mythic') ? 0 : pity.mythic + 1;
+  return rarity;
+}
+function onlineGeneratedPower(rarity, name) {
+  if (name === 'ChatGPT Companion') return 178;
+  const range = ONLINE_POWER_RANGES[rarity] || ONLINE_POWER_RANGES.Common;
+  return range[0] + crypto.randomInt(range[1] - range[0] + 1);
+}
+function drawOnlinePackCards(packKey, premium, quantity, pityLegend, pityMythic) {
+  const catalog = [...ADMIN_CARD_CATALOG.values()].filter(card => card.pack_key === packKey);
+  if (!catalog.length) throw Object.assign(new Error('Không tải được danh mục thẻ của pack này.'), { status:503 });
+  const pity = { legend:pityLegend, mythic:pityMythic };
+  const cards = [];
+  for (let index = 0; index < quantity * 10; index++) {
+    const rarity = onlineRollRarity(premium, pity);
+    let pool = rarity === 'Limited'
+      ? catalog.filter(card => card.rarity === 'Limited')
+      : (rarity === 'Celestival' || rarity === 'Transcendent'
+          ? catalog.filter(card => card.rarity !== 'Limited')
+          : catalog.filter(card => card.rarity === rarity));
+    if (!pool.length) pool = catalog.filter(card => card.rarity === 'Common');
+    if (!pool.length) throw Object.assign(new Error('Danh mục pack thiếu thẻ Common dự phòng.'), { status:503 });
+    const selected = pool[crypto.randomInt(pool.length)];
+    const variant = onlineWeightedPick(ONLINE_VARIANT_WEIGHTS);
+    const basePower = onlineGeneratedPower(rarity, selected.name);
+    cards.push({
+      id:crypto.randomUUID(), cardId:selected.card_id, name:selected.name, emoji:selected.emoji,
+      rarity, pack:selected.pack_name, packKey, fav:false, favorite:false,
+      power:basePower, basePower, starLevel:1, evolutionLevel:1, variant,
+      description:selected.description || (selected.name + ' là thẻ sưu tập thuộc ' + selected.pack_name + '.'),
+      visualMotif:selected.visual_motif || '', animationId:selected.animation_id || '',
+      animationScene:selected.animation_scene || '',
+      animationDurationMs:selected.animation_duration_ms || 5000
+    });
+  }
+  return { cards, pityLegend:pity.legend, pityMythic:pity.mythic };
+}
+
+
 // Player RPCs execute with the player's own JWT so auth.uid() is the real player,
 // while the server-only service-role key remains confined to Admin/read-only server work.
 async function supabasePlayerRpc(req, functionName, args) {
@@ -1173,6 +1254,78 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
+      if (req.method === 'POST' && url.pathname === '/api/online/open-pack') {
+        if (rateLimited(req, 'online-pack-open', 10, 60_000, user.id)) {
+          return json(res, 429, { error: 'Bạn mở pack Online quá nhanh. Hãy thử lại sau.' });
+        }
+        const body = await readBody(req);
+        const packKey = cleanText(body.pack_key, 40);
+        const premium = body.premium === true;
+        const quantity = Number(body.quantity);
+        const idempotencyKey = String(body.idempotency_key || '').trim();
+        if (!Object.prototype.hasOwnProperty.call(ONLINE_PACK_COSTS, packKey)) {
+          return json(res, 400, { error: 'Pack Online không hợp lệ.' });
+        }
+        if (![1,5,10].includes(quantity)) {
+          return json(res, 400, { error: 'Chỉ hỗ trợ mở Online ×1, ×5 hoặc ×10.' });
+        }
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
+          return json(res, 400, { error: 'Thiếu mã giao dịch chống trừ xu lặp. Hãy tạo idempotency_key dạng UUID.' });
+        }
+        const coinCost = ONLINE_PACK_COSTS[packKey] * (premium ? 2 : 1) * quantity;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          let progressRows = await supabaseRestRequest('upo_online_progress', {
+            select: 'pity_legend,pity_mythic',
+            user_id: 'eq.' + user.id,
+            limit: '1'
+          });
+          if (!(progressRows || []).length) {
+            await supabaseRestRequest('upo_online_progress', {}, {
+              method: 'POST', prefer: 'resolution=ignore-duplicates,return=minimal',
+              body: { user_id:user.id }
+            });
+            progressRows = await supabaseRestRequest('upo_online_progress', {
+              select: 'pity_legend,pity_mythic',
+              user_id: 'eq.' + user.id,
+              limit: '1'
+            });
+          }
+          const progress = (progressRows || [])[0];
+          if (!progress) throw Object.assign(new Error('Không thể khởi tạo tiến trình pack Online.'), { status:503 });
+          const pityLegend = Number(progress.pity_legend) || 0;
+          const pityMythic = Number(progress.pity_mythic) || 0;
+          const draw = drawOnlinePackCards(packKey, premium, quantity, pityLegend, pityMythic);
+          const result = await supabaseRestRequest('rpc/upo_online_open_pack', {}, {
+            method: 'POST',
+            body: {
+              p_user_id:user.id,
+              p_idempotency_key:idempotencyKey,
+              p_pack_key:packKey,
+              p_premium:premium,
+              p_quantity:quantity,
+              p_coin_cost:coinCost,
+              p_expected_pity_legend:pityLegend,
+              p_expected_pity_mythic:pityMythic,
+              p_next_pity_legend:draw.pityLegend,
+              p_next_pity_mythic:draw.pityMythic,
+              p_cards:draw.cards
+            }
+          });
+          if (result && result.error === 'pity_conflict') continue;
+          if (!result || result.ok !== true) {
+            const error = result && result.error;
+            const message = error === 'insufficient_coins'
+              ? 'Ví Online không đủ Coins để mở pack.'
+              : error === 'idempotency_conflict'
+                ? 'Mã giao dịch đã được dùng cho một yêu cầu khác.'
+                : 'Máy chủ chưa thể mở pack Online lúc này.';
+            return json(res, error === 'insufficient_coins' ? 409 : 400, { error:message, code:error || 'open_pack_failed' });
+          }
+          return json(res, 200, result);
+        }
+        return json(res, 409, { error:'Ví Online đang được cập nhật ở một giao dịch khác. Hãy thử lại bằng mã giao dịch mới.' });
+      }
+
       // Server-owned reward cards are imported from immutable reward receipts only.
       // Client-provided collection snapshots are never accepted as inventory evidence.
       if (req.method === 'POST' && url.pathname === '/api/online/inventory/sync-rewards') {
@@ -1213,7 +1366,8 @@ const server = http.createServer(async (req, res) => {
             obtained_via: obtainedVia,
             source_reference: obtainedVia + ':' + String(receipt.source_id),
             acquired_at: receipt.claimed_at || new Date().toISOString(),
-            updated_at: new Date().toISOString()
+            updated_at: new Date().toISOString(),
+            card_data: card
           });
         }
         if (rows.length) {
@@ -1236,7 +1390,7 @@ const server = http.createServer(async (req, res) => {
 
       if (req.method === 'GET' && url.pathname === '/api/online/inventory') {
         const cards = await supabaseRestRequest('upo_online_cards', {
-          select: 'card_instance_id,card_id,pack_key,rarity,variant,base_power,power,star_level,obtained_via,acquired_at',
+          select: 'card_instance_id,card_id,pack_key,rarity,variant,base_power,power,star_level,obtained_via,acquired_at,card_data',
           user_id: 'eq.' + user.id,
           order: 'acquired_at.desc',
           limit: '1000'
