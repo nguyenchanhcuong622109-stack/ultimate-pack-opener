@@ -1015,6 +1015,40 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
    </article>
   </div>
  </section>
+<style>
+.upo-online-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.upo-online-card{background:var(--panel2,rgba(255,255,255,.04));border:1px solid var(--line,rgba(255,255,255,.12));border-radius:14px;padding:14px;min-width:0}
+.upo-online-card h3{margin:0 0 8px}.upo-online-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.upo-online-actions button{flex:1 1 140px}.upo-online-row{display:flex;align-items:center;gap:10px;padding:10px;border-bottom:1px solid var(--line,rgba(255,255,255,.1))}
+.upo-online-row:last-child{border-bottom:0}.upo-online-avatar{font-size:26px;width:38px;text-align:center;flex:0 0 38px}
+.upo-online-row-main{min-width:0;flex:1}.upo-online-row-main b,.upo-online-row-main small{display:block;overflow-wrap:anywhere}
+.upo-online-row-power{font-weight:900;white-space:nowrap}.upo-online-note{font-size:12px;opacity:.78;line-height:1.5}
+@media(max-width:650px){.upo-online-grid{grid-template-columns:1fr}.upo-online-row{gap:7px;padding:9px}.upo-online-row-power{font-size:12px}}
+</style>
+<section class="panel section" id="upoOnlineDirectoryPanel" aria-label="UPO Online">
+ <div class="collectionhead"><h2>🌐 UPO ONLINE · NGƯỜI CHƠI</h2><span class="achievement">BETA · SERVER</span></div>
+ <p class="tiny">Kết nối hồ sơ hiện tại với tài khoản UPO để xuất hiện trong danh sách người chơi và bảng xếp hạng.</p>
+ <div class="upo-online-grid">
+  <article class="upo-online-card">
+   <h3>👤 HỒ SƠ ONLINE</h3>
+   <div id="upoOnlineProfileStatus" class="tiny" role="status">Đăng nhập tài khoản UPO để kết nối hồ sơ.</div>
+   <label class="settings-toggle-row">Cho phép hiển thị công khai <input type="checkbox" id="upoOnlinePublic" checked></label>
+   <div class="upo-online-actions"><button type="button" id="upoOnlineSyncProfile">🔄 ĐỒNG BỘ HỒ SƠ</button></div>
+   <p class="upo-online-note">Tên, avatar, khung và danh hiệu lấy từ Player Profile hiện tại. Việc đồng bộ không thay đổi save game.</p>
+  </article>
+  <article class="upo-online-card">
+   <h3>🏆 POWER LEADERBOARD</h3>
+   <p class="upo-online-note">Bảng thử nghiệm dùng POWER đồng bộ từ save của người chơi. Điểm hiện chưa được máy chủ xác minh chống chỉnh sửa.</p>
+   <div class="upo-online-actions"><button type="button" id="upoOnlineLoadLeaderboard">TẢI BẢNG XẾP HẠNG</button></div>
+   <div id="upoOnlineLeaderboard" class="tiny">Chưa tải dữ liệu.</div>
+  </article>
+  <article class="upo-online-card" style="grid-column:1/-1">
+   <h3>🔎 PLAYER LIST · DANH SÁCH NGƯỜI CHƠI</h3>
+   <div class="upo-online-actions"><input id="upoOnlineSearch" maxlength="22" autocomplete="off" placeholder="Tìm theo tên người chơi" aria-label="Tìm người chơi"><button type="button" id="upoOnlineSearchButton">TÌM KIẾM</button><button type="button" class="secondary" id="upoOnlineLoadPlayers">TẢI TẤT CẢ</button></div>
+   <div id="upoOnlinePlayers" class="tiny">Đăng nhập để tải danh sách người chơi.</div>
+  </article>
+ </div>
+</section>
   <section class="panel upo-more-intro"><div class="collectionhead"><h2>☰ MORE · TIỆN ÍCH KHÁC</h2><span class="achievement">CÔNG CỤ & TÀI KHOẢN</span></div><p class="tiny">Gift Center, Redeem Center và Coin Shop luôn ở phía trên. Các công cụ dài bên dưới có thể mở khi cần để giảm cuộn trang, nhất là trên điện thoại.</p></section>
   <div class="upo-more-accordion">
    <details class="upo-more-details"><summary><span>💾 SAO LƯU & KHÔI PHỤC</span><small>Backup JSON · Save Protection</small></summary>
