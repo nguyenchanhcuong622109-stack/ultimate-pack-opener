@@ -16,7 +16,7 @@ create table if not exists public.upo_online_cards (
     'Divine','Boss','Secret','Celestival','Transcendent','Limited'
   )),
   variant text not null default 'Normal'
-    check (variant in ('Normal','Foil','Holographic','Animated')),
+    check (variant in ('Normal','Foil','Holographic','Animated','Aurora','Glitch')),
   base_power integer not null check (base_power between 0 and 600),
   power integer not null check (power between 0 and 600),
   star_level smallint not null default 1 check (star_level between 1 and 10),
