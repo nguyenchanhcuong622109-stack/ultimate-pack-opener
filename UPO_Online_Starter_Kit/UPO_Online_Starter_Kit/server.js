@@ -1460,6 +1460,159 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+
+  // UPO Card Creator V1 — isolated custom-card catalogue and Admin distribution.
+  if (req.method === 'GET' && url.pathname === '/api/admin/custom-cards') {
+    return adminJson(req, res, async () => {
+      const items = await supabaseRestRequest('upo_custom_cards', {
+        select: 'id,card_id,environment,name,emoji,rarity,power,description,pack_keys,include_in_catalog,include_in_pack,is_published,revision,created_at,updated_at',
+        environment: 'eq.' + UPO_ENVIRONMENT, order: 'created_at.desc', limit: '500'
+      });
+      return json(res, 200, { ok: true, items: items || [] });
+    });
+  }
+  if (req.method === 'GET' && url.pathname === '/api/admin/custom-card-players') {
+    return adminJson(req, res, async () => {
+      const items = await supabaseRestRequest('players', {
+        select: 'id,display_name', order: 'created_at.desc', limit: '500'
+      });
+      return json(res, 200, { ok: true, items: items || [] });
+    });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/admin/custom-cards') {
+    return adminJson(req, res, async (user) => {
+      const body = await readBody(req);
+      const name = cleanText(body.name, 80);
+      const emoji = cleanText(body.emoji, 12);
+      const rarity = cleanText(body.rarity, 24);
+      const power = Number(body.power);
+      const description = cleanText(body.description, 500, '');
+      const packKeys = Array.isArray(body.pack_keys)
+        ? [...new Set(body.pack_keys.map(key => String(key)).filter(key => ['pokemon','football','meme','basketball','anime_heroes','supercar'].includes(key)))]
+        : [];
+      const includeInPack = body.include_in_pack === true;
+      if (!name || !emoji || !['Common','Uncommon','Rare','Epic','Legendary','Mythic','Divine','Secret','Celestival','Transcendent','Limited'].includes(rarity) ||
+          !Number.isSafeInteger(power) || power < 0 || power > 600 || (includeInPack && !packKeys.length)) {
+        throw Object.assign(new Error('Thông tin thẻ không hợp lệ. POWER phải từ 0 đến 600; thẻ vào pack cần chọn ít nhất một pack.'), { status: 400 });
+      }
+      const cardId = 'UPO-CUSTOM-' + crypto.randomUUID().replace(/-/g, '').slice(0, 20).toUpperCase();
+      const rows = await supabaseRestRequest('upo_custom_cards', {}, {
+        method: 'POST', prefer: 'return=representation',
+        body: {
+          card_id: cardId, environment: UPO_ENVIRONMENT, name, emoji, rarity, power, description,
+          pack_keys: packKeys, include_in_catalog: body.include_in_catalog !== false,
+          include_in_pack: includeInPack, is_published: body.is_published === true,
+          created_by: user.id, updated_by: user.id
+        }
+      });
+      const item = Array.isArray(rows) ? rows[0] : rows;
+      await adminAudit(user.id, 'custom_card.create', 'custom_card', item && item.id, {
+        card_id: cardId, name, rarity, power, pack_keys: packKeys, published: body.is_published === true
+      });
+      return json(res, 201, { ok: true, item });
+    });
+  }
+  const customCardItemMatch = url.pathname.match(/^\/api\/admin\/custom-cards\/([0-9a-f-]{36})$/i);
+  if (req.method === 'PATCH' && customCardItemMatch) {
+    return adminJson(req, res, async (user) => {
+      const body = await readBody(req);
+      const currentRows = await supabaseRestRequest('upo_custom_cards', {
+        select: '*', id: 'eq.' + customCardItemMatch[1],
+        environment: 'eq.' + UPO_ENVIRONMENT, limit: '1'
+      });
+      const current = (currentRows || [])[0];
+      if (!current) throw Object.assign(new Error('Không tìm thấy thẻ tùy chỉnh.'), { status: 404 });
+      const name = cleanText(body.name, 80);
+      const emoji = cleanText(body.emoji, 12);
+      const rarity = cleanText(body.rarity, 24);
+      const power = Number(body.power);
+      const description = cleanText(body.description, 500, '');
+      const packKeys = Array.isArray(body.pack_keys)
+        ? [...new Set(body.pack_keys.map(key => String(key)).filter(key => ['pokemon','football','meme','basketball','anime_heroes','supercar'].includes(key)))]
+        : [];
+      const includeInPack = body.include_in_pack === true;
+      if (!name || !emoji || !['Common','Uncommon','Rare','Epic','Legendary','Mythic','Divine','Secret','Celestival','Transcendent','Limited'].includes(rarity) ||
+          !Number.isSafeInteger(power) || power < 0 || power > 600 || (includeInPack && !packKeys.length)) {
+        throw Object.assign(new Error('Thông tin thẻ không hợp lệ. POWER phải từ 0 đến 600; thẻ vào pack cần chọn ít nhất một pack.'), { status: 400 });
+      }
+      const updatedRows = await supabaseRestRequest('upo_custom_cards', {
+        id: 'eq.' + current.id, environment: 'eq.' + UPO_ENVIRONMENT
+      }, {
+        method: 'PATCH', prefer: 'return=representation',
+        body: {
+          name, emoji, rarity, power, description, pack_keys: packKeys,
+          include_in_catalog: body.include_in_catalog !== false,
+          include_in_pack: includeInPack, is_published: body.is_published === true,
+          revision: Number(current.revision || 1) + 1, updated_by: user.id, updated_at: new Date().toISOString()
+        }
+      });
+      const item = Array.isArray(updatedRows) ? updatedRows[0] : updatedRows;
+      if (!item) throw Object.assign(new Error('Không thể lưu thẻ; dữ liệu có thể vừa được thay đổi.'), { status: 409 });
+      let updatedOwned = 0;
+      if (body.update_owned === true) {
+        const packKey = packKeys[0] || 'custom';
+        const packNames = { pokemon:'POKÉMON', football:'FOOTBALL', meme:'MEME', basketball:'BASKETBALL', anime_heroes:'ANIME HEROES', supercar:'SUPERCAR', custom:'CUSTOM' };
+        const cardData = {
+          cardId: item.card_id, name, emoji, rarity, pack: packNames[packKey] || 'CUSTOM',
+          packKey, power, basePower: power, description, isCustom: true, customRevision: item.revision
+        };
+        const result = await supabaseRestRequest('rpc/upo_update_custom_card_instances', {}, {
+          method: 'POST', body: { p_card_id: item.card_id, p_card_data: cardData, p_rarity: rarity, p_power: power }
+        });
+        updatedOwned = Number(result) || 0;
+      }
+      await adminAudit(user.id, 'custom_card.update', 'custom_card', item.id, {
+        card_id: item.card_id, revision: item.revision, update_owned: body.update_owned === true,
+        updated_owned_instances: updatedOwned
+      });
+      return json(res, 200, { ok: true, item, updated_owned_instances: updatedOwned });
+    });
+  }
+  const customCardGrantMatch = url.pathname.match(/^\/api\/admin\/custom-cards\/([0-9a-f-]{36})\/grant$/i);
+  if (req.method === 'POST' && customCardGrantMatch) {
+    return adminJson(req, res, async (user) => {
+      const body = await readBody(req);
+      const playerId = String(body.player_id || '');
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(playerId)) {
+        throw Object.assign(new Error('Hãy chọn tài khoản người chơi hợp lệ.'), { status: 400 });
+      }
+      const [cardRows, playerRows] = await Promise.all([
+        supabaseRestRequest('upo_custom_cards', {
+          select: '*', id: 'eq.' + customCardGrantMatch[1],
+          environment: 'eq.' + UPO_ENVIRONMENT, limit: '1'
+        }),
+        supabaseRestRequest('players', { select: 'id', id: 'eq.' + playerId, limit: '1' })
+      ]);
+      const card = (cardRows || [])[0];
+      if (!card) throw Object.assign(new Error('Không tìm thấy thẻ tùy chỉnh.'), { status: 404 });
+      if (!(playerRows || []).length) throw Object.assign(new Error('Không tìm thấy người chơi trong danh mục tài khoản UPO.'), { status: 404 });
+      const packKey = (card.pack_keys || [])[0] || 'custom';
+      const packNames = { pokemon:'POKÉMON', football:'FOOTBALL', meme:'MEME', basketball:'BASKETBALL', anime_heroes:'ANIME HEROES', supercar:'SUPERCAR', custom:'CUSTOM' };
+      const instanceId = crypto.randomUUID();
+      const cardData = {
+        id: instanceId, cardId: card.card_id, name: card.name, emoji: card.emoji,
+        rarity: card.rarity, pack: packNames[packKey] || 'CUSTOM', packKey,
+        fav: false, favorite: false, power: Number(card.power), basePower: Number(card.power),
+        starLevel: 1, evolutionLevel: 1, variant: 'Normal', description: card.description || '',
+        isCustom: true, customRevision: Number(card.revision || 1)
+      };
+      await supabaseRestRequest('upo_online_cards', {}, {
+        method: 'POST', prefer: 'return=minimal',
+        body: {
+          card_instance_id: instanceId, user_id: playerId, card_id: card.card_id,
+          pack_key: packKey, rarity: card.rarity, variant: 'Normal',
+          base_power: Number(card.power), power: Number(card.power), star_level: 1,
+          obtained_via: 'admin', source_reference: 'custom-card:' + card.id + ':' + instanceId,
+          card_data: cardData
+        }
+      });
+      await adminAudit(user.id, 'custom_card.grant', 'custom_card', card.id, {
+        card_id: card.card_id, player_id: playerId, instance_id: instanceId
+      });
+      return json(res, 201, { ok: true, card_id: card.card_id, instance_id: instanceId });
+    });
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/admin/history') {
     return adminJson(req, res, async () => {
       const items = await supabaseRestRequest('admin_audit_logs', { select: 'id,admin_id,action,target_type,target_id,details,created_at', order: 'created_at.desc', limit: '100' });
@@ -1525,6 +1678,20 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true, claim });
     } catch (error) {
       return json(res, error.status || 500, { error: error.message || 'Không thể nhận thưởng sự kiện.' });
+    }
+  }
+
+
+  if (req.method === 'GET' && url.pathname === '/api/player/custom-cards') {
+    try {
+      const items = await supabaseRestRequest('upo_custom_cards', {
+        select: 'card_id,name,emoji,rarity,power,description,pack_keys,revision',
+        environment: 'eq.' + UPO_ENVIRONMENT, is_published: 'eq.true',
+        include_in_catalog: 'eq.true', order: 'created_at.desc', limit: '500'
+      });
+      return json(res, 200, { ok: true, items: items || [] });
+    } catch (error) {
+      return json(res, error.status || 503, { error: 'Danh mục thẻ tùy chỉnh chưa sẵn sàng.' });
     }
   }
 
@@ -1631,6 +1798,12 @@ const server = http.createServer(async (req, res) => {
             const pityLegendary = Math.max(0, Math.min(19, Number(state.pity_legendary) || 0));
             const pityMythic = Math.max(0, Math.min(99, Number(state.pity_mythic) || 0));
             const economy = await loadEconomySettings();
+            const customCards = await supabaseRestRequest('upo_custom_cards', {
+              select: 'card_id,name,emoji,rarity,power,description,pack_keys,include_in_pack,is_published',
+              environment: 'eq.' + UPO_ENVIRONMENT, is_published: 'eq.true',
+              include_in_pack: 'eq.true', limit: '1000'
+            });
+            const engineCustomCards = (customCards || []).map(card => ({ ...card, is_custom_card: true }));
             const opening = ONLINE_PACK_ENGINE.open({
               economy,
               packKey,
