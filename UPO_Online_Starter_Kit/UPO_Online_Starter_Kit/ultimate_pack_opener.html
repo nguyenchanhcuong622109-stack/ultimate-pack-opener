@@ -3389,6 +3389,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
 (function(){
  const root=document.getElementById("customCardCatalogList"),status=document.getElementById("customCardCatalogStatus");
  if(!root||!status)return;
+ root.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px";
  const labels={pokemon:"Pokémon",football:"Football",meme:"Meme",basketball:"Basketball",anime_heroes:"Anime Heroes",supercar:"Supercar"};
  async function load(){
   try{
