@@ -1,0 +1,132 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createPackEngine } = require('./upo_online_pack_engine');
+
+const databasePath = path.join(__dirname, 'upo11_card_database.json');
+
+test('loads the complete six-pack catalog without changing the source database', () => {
+  const engine = createPackEngine({ databasePath, randomInt: (min) => min });
+  assert.equal(engine.packs.length, 6);
+  assert.equal(engine.totalCards, 396);
+  assert.deepEqual(engine.packs.map((pack) => pack.key).sort(), [
+    'anime_heroes', 'basketball', 'football', 'meme', 'pokemon', 'supercar'
+  ]);
+});
+
+test('opens ten server-generated cards for every supported pack', () => {
+  const engine = createPackEngine({ databasePath, randomInt: (min) => min });
+  for (const packKey of ['pokemon', 'football', 'meme', 'basketball', 'anime_heroes', 'supercar']) {
+    const result = engine.open({
+      packKey, premium: false, packCount: 1,
+      pityLegendary: 0, pityMythic: 0
+    });
+    assert.equal(result.items.length, 10);
+    assert.equal(result.coinsCost, engine.packs.find((pack) => pack.key === packKey).priceCoins);
+    for (const card of result.items) {
+      assert.match(card.cardId, /^[A-Z]{3}-[0-9]{3}$/);
+      assert.equal(card.packKey, packKey);
+      assert.ok(card.power >= 50 && card.power <= 600);
+      assert.equal(card.starLevel, 1);
+      assert.equal(card.evolutionLevel, 1);
+      assert.ok(['Normal', 'Foil', 'Holographic', 'Animated', 'Aurora', 'Glitch'].includes(card.variant));
+    }
+  }
+});
+
+test('uses the existing Premium pricing and bundle discounts', () => {
+  const engine = createPackEngine({ databasePath, randomInt: (min) => min });
+  const open = (packCount) => engine.open({
+    packKey: 'pokemon', premium: true, packCount,
+    pityLegendary: 0, pityMythic: 0
+  });
+  assert.equal(open(1).coinsCost, 200);
+  assert.equal(open(5).coinsCost, 960);
+  assert.equal(open(10).coinsCost, 1840);
+  assert.equal(open(5).items.length, 50);
+  assert.equal(open(10).items.length, 100);
+});
+
+test('Premium Ticket is limited to one Premium pack and does not debit Coins', () => {
+  const engine = createPackEngine({ databasePath, randomInt: (min) => min });
+  const result = engine.open({
+    packKey: 'football', premium: true, packCount: 1, usePremiumTicket: true,
+    pityLegendary: 0, pityMythic: 0
+  });
+  assert.equal(result.coinsCost, 0);
+  assert.equal(result.premiumTicketsCost, 1);
+  assert.throws(() => engine.open({
+    packKey: 'football', premium: false, packCount: 1, usePremiumTicket: true
+  }), /Premium Ticket/);
+  assert.throws(() => engine.open({
+    packKey: 'football', premium: true, packCount: 5, usePremiumTicket: true
+  }), /Premium Ticket/);
+});
+
+test('Legendary and Mythic pity guarantees are applied on the next draw', () => {
+  const engine = createPackEngine({ databasePath, randomInt: (min) => min });
+  const legendary = engine.open({
+    packKey: 'pokemon', premium: false, packCount: 1,
+    pityLegendary: 19, pityMythic: 0
+  });
+  assert.ok(['Legendary', 'Mythic', 'Divine', 'Secret', 'Celestival', 'Transcendent', 'Limited']
+    .includes(legendary.items[0].rarity));
+  const mythic = engine.open({
+    packKey: 'pokemon', premium: false, packCount: 1,
+    pityLegendary: 19, pityMythic: 99
+  });
+  assert.ok(['Mythic', 'Divine', 'Secret', 'Celestival', 'Transcendent', 'Limited']
+    .includes(mythic.items[0].rarity));
+});
+
+test('catalog has pack-local Limited cards and six-tier card finishes', () => {
+  const engine = createPackEngine({
+    databasePath,
+    randomInt: (min, max) => (max === 100000 ? max - 1 : min)
+  });
+  const result = engine.open({
+    packKey: 'pokemon', premium: true, packCount: 1,
+    pityLegendary: 0, pityMythic: 0
+  });
+  assert.equal(result.items[0].rarity, 'Limited');
+  assert.equal(result.items[0].packKey, 'pokemon');
+  assert.equal(result.items[0].power, 600);
+});
+
+test('rejects unsupported pack counts and unknown pack names', () => {
+  const engine = createPackEngine({ databasePath, randomInt: (min) => min });
+  assert.throws(() => engine.open({ packKey: 'pokemon', packCount: 3 }), /×1, ×5 and ×10/);
+  assert.throws(() => engine.open({ packKey: 'unknown', packCount: 1 }), /Unknown pack/);
+});
+
+
+test('all inline game JavaScript parses without executing browser code', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'ultimate_pack_opener.html'), 'utf8');
+  const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+  let checked = 0;
+  for (const match of scripts) {
+    const attributes = match[1] || '';
+    const source = match[2] || '';
+    if (/\bsrc\s*=/i.test(attributes) || !source.trim()) continue;
+    if (/\btype\s*=\s*["'](?:application\/json|application\/ld\+json)["']/i.test(attributes)) continue;
+    assert.doesNotThrow(() => new Function(source), 'Inline script #' + (checked + 1) + ' must parse.');
+    checked += 1;
+  }
+  assert.ok(checked >= 2, 'Expected to check the game and Online scripts.');
+});
+
+test('password recovery has server-side Auth routes and a dedicated player UI', () => {
+  const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, 'ultimate_pack_opener.html'), 'utf8');
+  assert.ok(server.includes("url.pathname === '/api/auth/recover'"));
+  assert.ok(server.includes("url.pathname === '/api/auth/password/update'"));
+  assert.ok(server.includes('/auth/v1/recover'));
+  assert.ok(server.includes('/auth/v1/user'));
+  assert.ok(server.includes('PUBLIC_APP_URL'));
+  assert.ok(html.includes('id="playerForgotPasswordButton"'));
+  assert.ok(html.includes('id="playerPasswordRecoverySubmit"'));
+  assert.ok(html.includes("type!=='recovery'"));
+});

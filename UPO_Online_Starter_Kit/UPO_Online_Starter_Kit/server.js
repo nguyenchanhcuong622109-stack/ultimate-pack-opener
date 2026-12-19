@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
+const { createPackEngine } = require('./upo_online_pack_engine');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = '0.0.0.0';
@@ -47,6 +48,15 @@ function loadAdminCardCatalog() {
 }
 const ADMIN_CARD_CATALOG = loadAdminCardCatalog();
 
+let ONLINE_PACK_ENGINE = null;
+try {
+  ONLINE_PACK_ENGINE = createPackEngine({ databasePath: CARD_DB_PATH });
+  console.log('[UPO Online Packs] Loaded trusted card catalogue:', ONLINE_PACK_ENGINE.totalCards);
+} catch (error) {
+  console.error('[UPO Online Packs] Pack engine unavailable:', error.message);
+}
+
+
 const COOP_BOSSES = {
   pokemon: { id:'pokemon', category:'POKÉMON', name:'ANCIENT DRAGON COLOSSUS', emoji:'🐉', hp:1020, ability:'Long Giáp: mỗi đòn thứ ba giảm 20% sát thương.' },
   football: { id:'football', category:'BÓNG ĐÁ', name:'GOAT GUARDIAN', emoji:'⚽', hp:1100, ability:'High Press: mỗi đòn thứ hai phản công mạnh hơn.' },
@@ -72,9 +82,11 @@ function cleanText(value, max, fallback = '') {
     .slice(0, max) || fallback;
 }
 
-function rateLimited(req, bucket, limit, windowMs) {
+function rateLimited(req, bucket, limit, windowMs, identity = '') {
   const ip = req.socket.remoteAddress || 'unknown';
-  const key = `${ip}:${bucket}`;
+  // Authenticated Online routes use the account ID so users behind one hosting proxy
+  // do not consume each other's rate-limit budget. Other routes keep the IP-based key.
+  const key = `${identity ? 'user:' + identity : ip}:${bucket}`;
   const now = Date.now();
   let entry = rateBuckets.get(key);
   if (!entry || now - entry.start >= windowMs) { entry = { start: now, count: 0 }; rateBuckets.set(key, entry); }
@@ -374,6 +386,7 @@ loadTournaments();
 const SUPABASE_URL = String(process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
 const SUPABASE_PUBLISHABLE_KEY = String(process.env.SUPABASE_PUBLISHABLE_KEY || '').trim();
 const SUPABASE_SECRET_KEY = String(process.env.SUPABASE_SECRET_KEY || '').trim();
+const PUBLIC_APP_URL = String(process.env.PUBLIC_APP_URL || '').trim();
 
 function isSupabaseConfigured() {
   try {
@@ -481,7 +494,7 @@ async function supabaseRestRequest(resource, query = {}, options = {}) {
   if (!response.ok) {
     const message = data && (data.message || data.hint || data.details);
     const status = response.status === 409 ? 409 : (response.status >= 400 && response.status < 500 ? 400 : 502);
-    throw Object.assign(new Error(message || 'Supabase Data API từ chối yêu cầu (' + response.status + ').'), { status });
+    throw Object.assign(new Error(message || 'Supabase Data API từ chối yêu cầu (' + response.status + ').'), { status, code: 'SUPABASE_DATA_API' });
   }
   return data;
 }
@@ -623,6 +636,7 @@ async function supabasePasswordLogin(email, password) {
 const ADMIN_HTML = "<!doctype html>\n<html lang=\"vi\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"theme-color\" content=\"#0b1220\"><title>UPO Admin Control Center</title>\n<style>\n:root{color-scheme:dark;font-family:Inter,system-ui,Segoe UI,sans-serif;background:#0b1220;color:#edf4ff}*{box-sizing:border-box}body{margin:0;padding:18px;background:radial-gradient(circle at 10% 0%,#203858,transparent 34%),#0b1220}main{max-width:1180px;margin:18px auto}header,.panel{background:#17263b;border:1px solid #38506f;border-radius:16px;padding:19px;margin:13px 0}header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.eyebrow{font-size:11px;letter-spacing:.16em;color:#91baff;font-weight:800}h1{font-size:clamp(25px,4vw,36px);margin:6px 0}h2{margin:0 0 12px}.muted,small{color:#aebed3}.hidden{display:none!important}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(285px,1fr));gap:12px}.nav{position:sticky;top:8px;z-index:10;display:flex;gap:7px;flex-wrap:wrap;padding:9px;background:#0d1b2df2;border:1px solid #415a7b;border-radius:13px;backdrop-filter:blur(12px)}.nav button{margin:0;padding:9px 12px;background:#263b58;color:#eaf2ff}.nav button:hover{background:#41658f}.pill{display:inline-block;background:#174434;color:#a9f1c8;border-radius:99px;padding:6px 10px;font-size:11px;font-weight:800}.toprow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}label{display:block;font-size:13px;margin-top:8px;color:#d0dced}input,textarea,select{box-sizing:border-box;width:100%;padding:11px;margin:5px 0 8px;border:1px solid #526783;border-radius:9px;background:#0c1728;color:#fff;font:inherit}textarea{min-height:75px;resize:vertical}button{border:0;border-radius:9px;padding:10px 13px;margin:5px 4px 5px 0;background:#80adff;color:#071426;font-weight:800;cursor:pointer}button.secondary{background:#30445f;color:#f3f7ff}button:disabled{opacity:.5;cursor:not-allowed}.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}.giftSchedule{grid-template-columns:minmax(0,1fr)}.giftSchedule>div{min-width:0}.announcementSchedule{display:flex!important;flex-direction:column!important;align-items:stretch!important;width:100%;gap:8px}.announcementSchedule>div{display:block;width:100%;min-width:0}.announcementSchedule input{display:block;width:100%;min-width:0;max-width:100%}.check{display:flex;align-items:center;gap:8px}.check input{width:auto;margin:0}.check label{margin:0}.status{padding:11px;border-radius:9px;background:#10243a;white-space:pre-wrap;margin-top:10px}.good{color:#9af0bf}.bad{color:#ffb8be}.item{background:#0c1b2d;border:1px solid #2c425f;border-radius:10px;padding:12px;margin:8px 0;overflow-wrap:anywhere}.item strong{display:block;font-size:15px}.item pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#b6c6dc;font-size:12px;margin:7px 0}.cardPicker{border:1px solid #38506f;border-radius:12px;padding:12px;margin:12px 0;background:#0d1c30}.cardPicker h3{margin:0 0 5px}.cardPreview{padding:10px;border-radius:9px;background:#172c46;color:#dceaff;font-size:13px;min-height:42px}.cardSelect{min-height:150px}.cardSelect option{padding:5px}.sectionHeading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.codeLabel{font-size:17px;color:#ffe08a;letter-spacing:.04em}.rewardLabel{color:#a8f0c5}.anchorPanel{scroll-margin-top:90px}footer{padding:12px 3px;color:#7890ad;font-size:12px}@media(max-width:600px){body{padding:10px}.pair{grid-template-columns:1fr}.panel{padding:14px}.nav button{flex:1 1 42%}}\n</style></head><body><main>\n<header><div><div class=\"eyebrow\">ULTIMATE PACK OPENER · SERVER ADMIN</div><h1>🛡️ Admin Control Center</h1><div class=\"muted\">Quản trị quà, thẻ tặng, Redeem Code và thông báo toàn server</div></div><span class=\"pill\">SECURE OWNER / ADMIN</span></header>\n<section id=\"login\" class=\"panel\"><h2>Đăng nhập chủ game</h2><p class=\"muted\">Dùng email và mật khẩu Supabase Auth đã được cấp quyền trong admin_roles.</p><form id=\"loginForm\"><label>Email</label><input id=\"email\" type=\"email\" required autocomplete=\"username\"><label>Mật khẩu</label><input id=\"password\" type=\"password\" required autocomplete=\"current-password\"><button id=\"loginButton\">Đăng nhập</button></form><div id=\"loginStatus\" class=\"status\">Mật khẩu không được lưu trong trình duyệt.</div></section>\n<section id=\"dashboard\" class=\"hidden\">\n<div class=\"panel\"><div class=\"toprow\"><div><span id=\"rolePill\" class=\"pill\">OWNER</span><h2 id=\"welcome\">Owner dashboard</h2><p id=\"account\" class=\"muted\"></p></div><div><button id=\"refreshButton\" class=\"secondary\">Làm mới dữ liệu</button><button id=\"logoutButton\" class=\"secondary\">Đăng xuất</button></div></div><div id=\"accessStatus\" class=\"status good\"></div><div id=\"catalogStatus\" class=\"muted\">Đang tải danh mục thẻ...</div></div>\n<nav class=\"nav\" aria-label=\"Điều hướng Admin\"><button type=\"button\" data-jump=\"giftPanel\">🎁 Phát quà</button><button type=\"button\" data-jump=\"codePanel\">🎟️ Redeem Code</button><button type=\"button\" data-jump=\"announcementPanel\">📢 Thông báo</button><button type=\"button\" data-jump=\"historyPanel\">📜 Lịch sử</button><button type=\"button\" data-jump=\"giftListPanel\">📦 Quà đã tạo</button><button type=\"button\" data-jump=\"codeListPanel\">🧾 Danh sách Code</button></nav>\n<div class=\"grid\">\n<section id=\"giftPanel\" class=\"panel anchorPanel\"><div class=\"sectionHeading\"><h2>🎁 Gift Distributor</h2><span class=\"pill\">TOÀN SERVER</span></div><p class=\"muted\">Tạo một món quà chung. Có thể kèm Coins, Diamonds, Premium Tickets và chọn chính xác một thẻ trong danh mục UPO.</p>\n<form id=\"giftForm\"><label>Tên gói quà</label><input id=\"giftTitle\" required maxlength=\"100\" placeholder=\"UPO GLOBAL GIFT\"><label>Lời nhắn</label><textarea id=\"giftMessage\" maxlength=\"500\" placeholder=\"Cảm ơn mọi người đã chơi UPO!\"></textarea><div class=\"pair\"><div><label>Coins</label><input id=\"giftCoins\" type=\"number\" min=\"0\" max=\"999999999999999\" step=\"1\" value=\"0\"></div><div><label>Diamonds</label><input id=\"giftDiamonds\" type=\"number\" min=\"0\" max=\"999999999999999\" step=\"1\" value=\"0\"></div></div><label>Premium Tickets</label><input id=\"giftTickets\" type=\"number\" min=\"0\" max=\"999999999\" step=\"1\" value=\"0\">\n<div class=\"cardPicker\"><h3>🎴 Chọn 1 thẻ tặng (không bắt buộc)</h3><p class=\"muted\">Tìm theo tên hoặc mã thẻ. Mỗi món quà chọn tối đa một thẻ.</p><input id=\"giftCardSearch\" placeholder=\"Tìm thẻ: Pikachu, Messi, FOO-065...\"><div class=\"pair\"><select id=\"giftCardPack\"><option value=\"\">Tất cả chủ đề</option><option value=\"pokemon\">Pokémon</option><option value=\"football\">Football</option><option value=\"meme\">Meme</option><option value=\"basketball\">Basketball</option><option value=\"anime_heroes\">Anime Heroes</option><option value=\"supercar\">Supercar</option></select><select id=\"giftCardRarity\"><option value=\"\">Tất cả độ hiếm</option><option>Common</option><option>Uncommon</option><option>Rare</option><option>Epic</option><option>Legendary</option><option>Mythic</option><option>Divine</option><option>Secret</option><option>Celestival</option><option>Transcendent</option><option>Limited</option></select></div><select id=\"giftCardSelect\" class=\"cardSelect\" size=\"6\"><option value=\"\">Không tặng thẻ</option></select><div id=\"giftCardPreview\" class=\"cardPreview\">Chưa chọn thẻ.</div><button class=\"secondary\" type=\"button\" data-clear-card=\"gift\">Bỏ chọn thẻ</button></div>\n<div class=\"pair giftSchedule\"><div><label>Bắt đầu</label><input id=\"giftStart\" type=\"datetime-local\"></div><div><label>Kết thúc</label><input id=\"giftEnd\" type=\"datetime-local\"></div></div><div class=\"check\"><input id=\"giftPublish\" type=\"checkbox\"><label for=\"giftPublish\">Phát hành ngay cho toàn server</label></div><button>Tạo quà server</button></form><div id=\"giftStatus\" class=\"status\">Người chơi đăng nhập tài khoản UPO trong game để nhận gói quà này. Mỗi tài khoản nhận một lần.</div></section>\n<section id=\"codePanel\" class=\"panel anchorPanel\"><div class=\"sectionHeading\"><h2>🎟️ Code Generator</h2><span class=\"pill\">REDEEM</span></div><p class=\"muted\">Tạo mã có giới hạn lượt và ngày hết hạn. Danh sách bên dưới sẽ ghi rõ từng mã và tất cả phần thưởng.</p>\n<form id=\"codeForm\"><label>Mã Redeem (để trống để tự tạo)</label><input id=\"codeValue\" maxlength=\"32\" placeholder=\"UPONEWYEAR2027\"><div class=\"pair\"><div><label>Coins</label><input id=\"codeCoins\" type=\"number\" min=\"0\" max=\"999999999999999\" step=\"1\" value=\"0\"></div><div><label>Diamonds</label><input id=\"codeDiamonds\" type=\"number\" min=\"0\" max=\"999999999999999\" step=\"1\" value=\"0\"></div></div><label>Premium Tickets</label><input id=\"codeTickets\" type=\"number\" min=\"0\" max=\"999999999\" step=\"1\" value=\"0\">\n<div class=\"cardPicker\"><h3>🎴 Chọn 1 thẻ trong Redeem Code (không bắt buộc)</h3><p class=\"muted\">Người đổi mã sẽ nhận đúng thẻ được chọn, không phải thẻ ngẫu nhiên.</p><input id=\"codeCardSearch\" placeholder=\"Tìm thẻ theo tên hoặc card ID...\"><div class=\"pair\"><select id=\"codeCardPack\"><option value=\"\">Tất cả chủ đề</option><option value=\"pokemon\">Pokémon</option><option value=\"football\">Football</option><option value=\"meme\">Meme</option><option value=\"basketball\">Basketball</option><option value=\"anime_heroes\">Anime Heroes</option><option value=\"supercar\">Supercar</option></select><select id=\"codeCardRarity\"><option value=\"\">Tất cả độ hiếm</option><option>Common</option><option>Uncommon</option><option>Rare</option><option>Epic</option><option>Legendary</option><option>Mythic</option><option>Divine</option><option>Secret</option><option>Celestival</option><option>Transcendent</option><option>Limited</option></select></div><select id=\"codeCardSelect\" class=\"cardSelect\" size=\"6\"><option value=\"\">Không tặng thẻ</option></select><div id=\"codeCardPreview\" class=\"cardPreview\">Chưa chọn thẻ.</div><button class=\"secondary\" type=\"button\" data-clear-card=\"code\">Bỏ chọn thẻ</button></div>\n<div class=\"pair\"><div><label>Tổng lượt dùng (trống = không giới hạn)</label><input id=\"codeMaxUses\" type=\"number\" min=\"1\" max=\"1000000\" step=\"1\" placeholder=\"100\"></div><div><label>Hết hạn</label><input id=\"codeExpiry\" type=\"datetime-local\"></div></div><div class=\"check\"><input id=\"codeActivate\" type=\"checkbox\"><label for=\"codeActivate\">Kích hoạt ngay</label></div><button>Tạo Redeem Code</button></form><div id=\"codeStatus\" class=\"status\">Sau khi tạo, mã và danh sách phần thưởng sẽ hiển thị rõ ở mục Redeem Codes.</div></section>\n<section id=\"announcementPanel\" class=\"panel anchorPanel\"><h2>📢 Server Announcement</h2><form id=\"announcementForm\"><label>Tiêu đề</label><input id=\"announcementTitle\" required maxlength=\"100\"><label>Nội dung</label><textarea id=\"announcementBody\" required maxlength=\"2000\"></textarea><div class=\"pair announcementSchedule\"><div><label>Bắt đầu (giờ Việt Nam · Asia/Ho_Chi_Minh)</label><input id=\"announcementStart\" type=\"datetime-local\"></div><div><label>Kết thúc (để trống = không tự ẩn)</label><input id=\"announcementEnd\" type=\"datetime-local\"></div></div><div class=\"check\"><input id=\"announcementPublish\" type=\"checkbox\"><label for=\"announcementPublish\">Kích hoạt lịch (đến giờ bắt đầu sẽ tự hiện)</label></div><div class=\"pair\"><button id=\"announcementSubmitButton\">Tạo thông báo</button><button id=\"announcementCancelEdit\" class=\"secondary\" type=\"button\" hidden>Hủy sửa</button></div></form><div id=\"announcementStatus\" class=\"status\">Lịch được máy chủ đối chiếu theo giờ Việt Nam; không cần mở Admin. Tới giờ bắt đầu sẽ hiện, tới giờ kết thúc sẽ tự ẩn.</div></section>\n<section id=\"historyPanel\" class=\"panel anchorPanel\"><h2>📜 Admin History</h2><button id=\"historyRefresh\" class=\"secondary\">Tải lịch sử</button><div id=\"historyList\"></div></section>\n</div>\n<div class=\"grid\"><section id=\"giftListPanel\" class=\"panel anchorPanel\"><h2>📦 Quà đã tạo</h2><div id=\"giftList\"></div></section><section id=\"codeListPanel\" class=\"panel anchorPanel\"><h2>🧾 Danh sách Redeem Code</h2><p class=\"muted\">Mỗi thẻ hiển thị đầy đủ code, phần thưởng, lượt đã dùng và trạng thái.</p><div id=\"codeList\"></div></section><section id=\"announcementListPanel\" class=\"panel anchorPanel\"><h2>📢 Thông báo đã tạo</h2><div id=\"announcementList\"></div></section></div>\n</section><p class=\"muted\">Secret Key chỉ nằm trên backend Render. Không cộng tiền hoặc cấp thẻ từ trình duyệt; quyền Admin được xác minh lại ở server.</p></main>\n<script>\n(function(){\n const $=id=>document.getElementById(id),tokenKey=\"upo_admin_access_token\",refreshKey=\"upo_admin_refresh_token\";let token=sessionStorage.getItem(tokenKey)||\"\",cardCatalog=[],editingAnnouncementId=null;\n function msg(id,value,kind){$(id).textContent=value;$(id).className=\"status\"+(kind?\" \"+kind:\"\");}\n function date(id){const v=$(id).value;return v?new Date(v.length===16?v+':00+07:00':v).toISOString():null;}\n function dateInputValue(value){if(!value)return \"\";const local=new Date(value).toLocaleString(\"sv-SE\",{timeZone:\"Asia/Ho_Chi_Minh\"});return local.slice(0,16).replace(\" \",\"T\");}\n function resetAnnouncementEditor(){editingAnnouncementId=null;$(\"announcementForm\").reset();$(\"announcementSubmitButton\").textContent=\"Tạo thông báo\";$(\"announcementCancelEdit\").hidden=true;}\n function beginAnnouncementEdit(row){editingAnnouncementId=row.id;$(\"announcementTitle\").value=row.title||\"\";$(\"announcementBody\").value=row.body||\"\";$(\"announcementStart\").value=dateInputValue(row.starts_at);$(\"announcementEnd\").value=dateInputValue(row.ends_at);$(\"announcementPublish\").checked=!!row.is_published;$(\"announcementSubmitButton\").textContent=\"Lưu thay đổi\";$(\"announcementCancelEdit\").hidden=false;$(\"announcementPanel\").scrollIntoView({behavior:\"smooth\",block:\"start\"});msg(\"announcementStatus\",\"Đang sửa: \"+row.title+\" · Chỉnh nội dung, lịch hoặc trạng thái rồi nhấn Lưu thay đổi.\",\"good\");}\n function rewards(prefix){return {coins:Number($(prefix+\"Coins\").value||0),diamonds:Number($(prefix+\"Diamonds\").value||0),premium_tickets:Number($(prefix+\"Tickets\").value||0)};}\n function clear(){token=\"\";sessionStorage.removeItem(tokenKey);sessionStorage.removeItem(refreshKey);}\n function showLogin(error){$(\"dashboard\").classList.add(\"hidden\");$(\"login\").classList.remove(\"hidden\");if(error)msg(\"loginStatus\",error,\"bad\");}\n async function api(path,options){options=options||{};options.headers=Object.assign({\"Content-Type\":\"application/json\",\"Authorization\":\"Bearer \"+token},options.headers||{});options.cache=\"no-store\";const r=await fetch(path,options);const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||\"Yêu cầu thất bại (\"+r.status+\").\");return d;}\n function rewardText(r){r=r||{};const bits=[];if(Number(r.coins)>0)bits.push(Number(r.coins).toLocaleString(\"vi-VN\")+\" Xu\");if(Number(r.diamonds)>0)bits.push(Number(r.diamonds).toLocaleString(\"vi-VN\")+\" 💎\");if(Number(r.premium_tickets)>0)bits.push(Number(r.premium_tickets).toLocaleString(\"vi-VN\")+\" Vé Premium\");if(r.card)bits.push(\"🎴 \"+(r.card.emoji||\"\")+\" \"+r.card.name+\" [\"+r.card.card_id+\"] · \"+r.card.rarity+\" · \"+r.card.pack_name+\" · POWER \"+r.card.base_power);return bits.join(\" + \")||\"Chưa có phần thưởng\";}\n function selectedCardId(prefix){return $(prefix+\"CardSelect\").value||\"\";}\n function cardPreview(prefix){const id=selectedCardId(prefix),card=cardCatalog.find(x=>x.card_id===id);$(prefix+\"CardPreview\").textContent=card?\"Đã chọn: \"+card.emoji+\" \"+card.name+\" · \"+card.card_id+\" · \"+card.rarity+\" · \"+card.pack_name:\"Chưa chọn thẻ.\";}\n function populateCardSelect(prefix){const search=$(prefix+\"CardSearch\").value.trim().toLocaleLowerCase(\"vi\"),pack=$(prefix+\"CardPack\").value,rarity=$(prefix+\"CardRarity\").value,select=$(prefix+\"CardSelect\"),previous=select.value;const filtered=cardCatalog.filter(c=>(!pack||c.pack_key===pack)&&(!rarity||c.rarity===rarity)&&(!search||(c.name+\" \"+c.card_id+\" \"+c.pack_name+\" \"+c.rarity).toLocaleLowerCase(\"vi\").includes(search)));select.replaceChildren();const none=document.createElement(\"option\");none.value=\"\";none.textContent=\"— Không tặng thẻ —\";select.appendChild(none);filtered.forEach(c=>{const opt=document.createElement(\"option\");opt.value=c.card_id;opt.textContent=c.card_id+\" · \"+c.emoji+\" \"+c.name+\" · \"+c.rarity+\" · \"+c.pack_name;select.appendChild(opt);});if(filtered.some(c=>c.card_id===previous))select.value=previous;cardPreview(prefix);}\n async function loadCardCatalog(){try{const d=await api(\"/api/admin/cards\");cardCatalog=d.items||[];$(\"catalogStatus\").textContent=\"Danh mục đã tải: \"+cardCatalog.length+\" / 396 thẻ UPO. Có thể tìm theo tên hoặc Card ID.\";populateCardSelect(\"gift\");populateCardSelect(\"code\");}catch(e){$(\"catalogStatus\").textContent=\"Không tải được danh mục thẻ: \"+e.message;}}\n function showDashboard(d){if(!d||!d.isAdmin){clear();showLogin(\"Tài khoản chưa có quyền Admin trong admin_roles.\");return;}$(\"login\").classList.add(\"hidden\");$(\"dashboard\").classList.remove(\"hidden\");$(\"welcome\").textContent=d.role===\"owner\"?\"Xin chào, Owner!\":\"Xin chào, Admin!\";$(\"rolePill\").textContent=String(d.role).toUpperCase();$(\"account\").textContent=d.user&&d.user.email?d.user.email:\"\";msg(\"accessStatus\",\"Quyền \"+String(d.role).toUpperCase()+\" đã được server xác minh.\",\"good\");}\n async function check(){const d=await api(\"/api/admin/me\");showDashboard(d);if(d.isAdmin){await loadCardCatalog();await loadAll();}}\n async function login(email,password){const r=await fetch(\"/api/auth/login\",{method:\"POST\",headers:{\"Content-Type\":\"application/json\"},body:JSON.stringify({email,password}),cache:\"no-store\"});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||\"Đăng nhập thất bại.\");if(!d.access_token)throw Error(\"Supabase không trả access token.\");token=d.access_token;sessionStorage.setItem(tokenKey,token);if(d.refresh_token)sessionStorage.setItem(refreshKey,d.refresh_token);await check();}\n function addItem(root,title,detail,row,resource){const item=document.createElement(\"div\");item.className=\"item\";const strong=document.createElement(\"strong\");strong.textContent=title;item.appendChild(strong);const pre=document.createElement(\"pre\");pre.textContent=detail;item.appendChild(pre);if(resource){const button=document.createElement(\"button\");button.className=\"secondary\";button.textContent=resource.active?\"Tạm dừng\":\"Kích hoạt / Phát hành\";button.addEventListener(\"click\",async()=>{try{await api(resource.url,{method:\"PATCH\",body:JSON.stringify({active:!resource.active})});await loadAll();}catch(e){alert(e.message);}});item.appendChild(button);}root.appendChild(item);}\n function renderList(target,rows,titleKey,details,pathFor){const root=$(target);root.replaceChildren();if(!rows.length){root.textContent=\"Chưa có dữ liệu.\";return;}rows.forEach(row=>{const title=titleKey===\"code\"?\"🎟️ CODE: \"+row.code:(row[titleKey]||\"Mục\");const resource=pathFor?{url:pathFor(row),active:titleKey===\"code\"?row.is_active:row.is_published}:null;addItem(root,title,details(row),row,resource);const item=root.lastElementChild;if(titleKey===\"code\"){const copy=document.createElement(\"button\");copy.className=\"secondary\";copy.textContent=\"Sao chép Code\";copy.addEventListener(\"click\",async()=>{try{await navigator.clipboard.writeText(row.code);copy.textContent=\"Đã sao chép!\";}catch(e){copy.textContent=row.code;}});item.appendChild(copy);}if(target===\"announcementList\"){const edit=document.createElement(\"button\");edit.className=\"secondary\";edit.textContent=\"✏️ Sửa thông báo\";edit.addEventListener(\"click\",()=>beginAnnouncementEdit(row));item.appendChild(edit);const remove=document.createElement(\"button\");remove.className=\"secondary\";remove.textContent=\"🗑️ Xóa\";remove.addEventListener(\"click\",async()=>{if(!confirm(\"Xóa vĩnh viễn thông báo: \"+(row.title||\"\")+\"?\"))return;try{await api(\"/api/admin/announcements/\"+row.id,{method:\"DELETE\"});if(editingAnnouncementId===row.id)resetAnnouncementEditor();msg(\"announcementStatus\",\"Đã xóa thông báo: \"+row.title,\"good\");await loadAll();}catch(error){msg(\"announcementStatus\",error.message,\"bad\");}});item.appendChild(remove);}});}\n async function loadHistory(){const d=await api(\"/api/admin/history\");const root=$(\"historyList\");root.replaceChildren();(d.items||[]).forEach(row=>{const p=document.createElement(\"div\");p.className=\"item\";p.textContent=row.action+\" · \"+row.target_type+\" · \"+row.created_at+\" · \"+JSON.stringify(row.details);root.appendChild(p);});if(!root.children.length)root.textContent=\"Chưa có hoạt động quản trị.\";}\n async function loadAll(){try{const [g,c,a]=await Promise.all([api(\"/api/admin/gifts\"),api(\"/api/admin/codes\"),api(\"/api/admin/announcements\")]);renderList(\"giftList\",g.items||[],\"title\",r=>\"Trạng thái: \"+(r.is_published?\"Đã phát hành\":\"Bản nháp\")+\"\\nPhần thưởng: \"+rewardText(r.rewards)+\"\\nLời nhắn: \"+(r.message||\"—\")+\"\\nTạo: \"+r.created_at,r=>\"/api/admin/gifts/\"+r.id+\"/publish\");renderList(\"codeList\",c.items||[],\"code\",r=>\"MÃ REDEEM: \"+r.code+\"\\nNHẬN ĐƯỢC: \"+rewardText(r.rewards)+\"\\nTrạng thái: \"+(r.is_active?\"Đang hoạt động\":\"Tạm dừng\")+\"\\nLượt dùng: \"+r.uses_count+\"/\"+(r.max_uses===null?\"Không giới hạn\":r.max_uses)+\"\\nHết hạn: \"+(r.expires_at||\"Không đặt\"),r=>\"/api/admin/codes/\"+r.id+\"/status\");renderList(\"announcementList\",a.items||[],\"title\",r=>{const now=Date.now(),start=r.starts_at?new Date(r.starts_at).getTime():0,end=r.ends_at?new Date(r.ends_at).getTime():Infinity;const status=!r.is_published?\"Tạm dừng / Bản nháp\":now<start?\"Đã lên lịch\":now>=end?\"Đã kết thúc\":\"Đang hiển thị\";const fmt=v=>v?new Date(v).toLocaleString(\"vi-VN\",{timeZone:\"Asia/Ho_Chi_Minh\"}):\"Không đặt\";return \"Trạng thái: \"+status+\"\\nBắt đầu: \"+fmt(r.starts_at)+\"\\nKết thúc: \"+fmt(r.ends_at)+\"\\nNội dung: \"+r.body;},r=>\"/api/admin/announcements/\"+r.id+\"/publish\");await loadHistory();}catch(e){msg(\"accessStatus\",e.message,\"bad\");}}\n $(\"loginForm\").addEventListener(\"submit\",async e=>{e.preventDefault();$(\"loginButton\").disabled=true;msg(\"loginStatus\",\"Đang xác thực...\");try{await login($(\"email\").value.trim(),$(\"password\").value);$(\"password\").value=\"\";}catch(err){clear();msg(\"loginStatus\",err.message,\"bad\");}finally{$(\"loginButton\").disabled=false;}});\n $(\"logoutButton\").addEventListener(\"click\",async()=>{try{await api(\"/api/auth/logout\",{method:\"POST\"});}catch(e){}clear();showLogin(\"Đã đăng xuất.\");$(\"password\").value=\"\";});\n $(\"refreshButton\").addEventListener(\"click\",()=>loadAll());$(\"historyRefresh\").addEventListener(\"click\",()=>loadHistory());\n [\"gift\",\"code\"].forEach(prefix=>{[\"Search\",\"Pack\",\"Rarity\"].forEach(suffix=>$(prefix+\"Card\"+suffix).addEventListener(\"input\",()=>populateCardSelect(prefix)));$(prefix+\"CardSelect\").addEventListener(\"change\",()=>cardPreview(prefix));});\n document.querySelectorAll(\"[data-clear-card]\").forEach(button=>button.addEventListener(\"click\",()=>{const prefix=button.dataset.clearCard;$(prefix+\"CardSelect\").value=\"\";cardPreview(prefix);}));\n document.querySelectorAll(\"[data-jump]\").forEach(button=>button.addEventListener(\"click\",()=>$(button.dataset.jump).scrollIntoView({behavior:\"smooth\",block:\"start\"})));\n $(\"giftForm\").addEventListener(\"submit\",async e=>{e.preventDefault();try{const body={title:$(\"giftTitle\").value.trim(),message:$(\"giftMessage\").value.trim(),rewards:rewards(\"gift\"),card_id:selectedCardId(\"gift\"),starts_at:date(\"giftStart\"),ends_at:date(\"giftEnd\"),publish:$(\"giftPublish\").checked};const d=await api(\"/api/admin/gifts\",{method:\"POST\",body:JSON.stringify(body)});msg(\"giftStatus\",\"Đã tạo quà: \"+d.item.title+\"\\nPhần thưởng: \"+rewardText(d.item.rewards),\"good\");e.target.reset();$(\"giftCoins\").value=$(\"giftDiamonds\").value=$(\"giftTickets\").value=\"0\";populateCardSelect(\"gift\");await loadAll();}catch(err){msg(\"giftStatus\",err.message,\"bad\");}});\n $(\"codeForm\").addEventListener(\"submit\",async e=>{e.preventDefault();try{const body={code:$(\"codeValue\").value.trim(),rewards:rewards(\"code\"),card_id:selectedCardId(\"code\"),max_uses:$(\"codeMaxUses\").value?Number($(\"codeMaxUses\").value):null,expires_at:date(\"codeExpiry\"),activate:$(\"codeActivate\").checked};const d=await api(\"/api/admin/codes\",{method:\"POST\",body:JSON.stringify(body)});msg(\"codeStatus\",\"ĐÃ TẠO CODE: \"+d.item.code+\"\\nNGƯỜI CHƠI NHẬN: \"+rewardText(d.item.rewards),\"good\");e.target.reset();$(\"codeCoins\").value=$(\"codeDiamonds\").value=$(\"codeTickets\").value=\"0\";populateCardSelect(\"code\");await loadAll();}catch(err){msg(\"codeStatus\",err.message,\"bad\");}});\n $(\"announcementForm\").addEventListener(\"submit\",async e=>{e.preventDefault();try{const body={title:$(\"announcementTitle\").value.trim(),body:$(\"announcementBody\").value.trim(),starts_at:date(\"announcementStart\"),ends_at:date(\"announcementEnd\"),publish:$(\"announcementPublish\").checked};const editing=!!editingAnnouncementId;const endpoint=editing?\"/api/admin/announcements/\"+editingAnnouncementId:\"/api/admin/announcements\";const d=await api(endpoint,{method:editing?\"PATCH\":\"POST\",body:JSON.stringify(body)});msg(\"announcementStatus\",(editing?\"Đã lưu thay đổi: \":\"Đã tạo thông báo: \")+d.item.title,\"good\");resetAnnouncementEditor();await loadAll();}catch(err){msg(\"announcementStatus\",err.message,\"bad\");}});\n $(\"announcementCancelEdit\").addEventListener(\"click\",()=>{resetAnnouncementEditor();msg(\"announcementStatus\",\"Đã hủy chế độ sửa thông báo.\",\"\");});\n if(token)check().catch(err=>{clear();showLogin(err.message);});\n})();\n</script></body></html>";
 
 const server = http.createServer(async (req, res) => {
+  try {
   // Serve the game from this server's own URL. Block cross-origin browser requests;
   // this is intentionally a LAN-hosted game, not an open public API.
   const origin = req.headers.origin;
@@ -701,6 +715,105 @@ const server = http.createServer(async (req, res) => {
       configured: true,
       auth: authStatus
     });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/auth/recover') {
+    if (rateLimited(req, 'supabase-recovery', 3, 15 * 60_000)) {
+      return json(res, 429, { error: 'Bạn yêu cầu khôi phục quá nhanh. Hãy thử lại sau 15 phút nhé.' });
+    }
+    if (!isSupabaseConfigured()) return json(res, 503, { error: 'Supabase chưa được cấu hình đầy đủ trên máy chủ.' });
+
+    const body = await readBody(req);
+    const email = cleanText(body.email, 254).toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return json(res, 400, { error: 'Hãy nhập địa chỉ email hợp lệ.' });
+    }
+
+    let redirectTo;
+    try {
+      const publicUrl = new URL(PUBLIC_APP_URL);
+      if (publicUrl.protocol !== 'https:' || publicUrl.username || publicUrl.password) throw new Error('Invalid public URL');
+      redirectTo = new URL('/?upo_recovery=1', publicUrl.origin).toString();
+    } catch {
+      return json(res, 503, { error: 'Máy chủ chưa đặt PUBLIC_APP_URL hợp lệ cho liên kết khôi phục mật khẩu.' });
+    }
+
+    const endpoint = new URL('/auth/v1/recover', SUPABASE_URL);
+    endpoint.searchParams.set('redirect_to', redirectTo);
+    let response;
+    try {
+      response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { apikey: SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+        signal: AbortSignal.timeout(12000)
+      });
+    } catch {
+      return json(res, 502, { error: 'Không thể kết nối Supabase để gửi email khôi phục.' });
+    }
+
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (response.status === 429) {
+        return json(res, 429, { error: 'Supabase đang giới hạn email khôi phục. Hãy thử lại sau.' });
+      }
+      const detail = String(payload.msg || payload.message || payload.error_description || '');
+      if (response.status === 400 && /redirect|not allowed|allow.?list/i.test(detail)) {
+        return json(res, 503, { error: 'Chưa cho phép URL Preview trong Supabase Auth → URL Configuration → Redirect URLs.' });
+      }
+      console.error('[UPO Password Recovery] Supabase HTTP', response.status);
+      return json(res, 502, { error: 'Supabase chưa thể gửi email khôi phục lúc này.' });
+    }
+
+    // Always return the same result to avoid disclosing whether an email is registered.
+    return json(res, 200, {
+      ok: true,
+      message: 'Nếu email có tài khoản UPO, hướng dẫn khôi phục đã được gửi. Hãy kiểm tra hộp thư và mục Spam.'
+    });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/auth/password/update') {
+    if (rateLimited(req, 'supabase-password-update', 5, 15 * 60_000)) {
+      return json(res, 429, { error: 'Bạn thử đổi mật khẩu quá nhiều lần. Hãy thử lại sau.' });
+    }
+    const accessToken = bearerToken(req);
+    if (!accessToken) return json(res, 401, { error: 'Liên kết khôi phục không hợp lệ hoặc đã hết hạn.' });
+
+    const body = await readBody(req);
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (password.length < 8 || password.length > 256) {
+      return json(res, 400, { error: 'Mật khẩu mới cần có ít nhất 8 ký tự.' });
+    }
+
+    await supabaseAuthUser(accessToken);
+    let response;
+    try {
+      response = await fetch(new URL('/auth/v1/user', SUPABASE_URL), {
+        method: 'PUT',
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          Authorization: 'Bearer ' + accessToken,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ password }),
+        signal: AbortSignal.timeout(12000)
+      });
+    } catch {
+      return json(res, 502, { error: 'Không thể kết nối Supabase để cập nhật mật khẩu.' });
+    }
+
+    if (response.status === 401 || response.status === 403) {
+      return json(res, 401, { error: 'Liên kết khôi phục không hợp lệ hoặc đã hết hạn. Hãy yêu cầu email mới.' });
+    }
+    if (response.status === 400 || response.status === 422) {
+      return json(res, 400, { error: 'Mật khẩu mới chưa đáp ứng yêu cầu bảo mật của Supabase.' });
+    }
+    if (!response.ok) {
+      console.error('[UPO Password Update] Supabase HTTP', response.status);
+      return json(res, 502, { error: 'Supabase chưa thể cập nhật mật khẩu lúc này.' });
+    }
+
+    return json(res, 200, { ok: true, message: 'Mật khẩu đã được cập nhật.' });
   }
 
   if (req.method === 'POST' && url.pathname === '/api/auth/login') {
@@ -1141,6 +1254,389 @@ const server = http.createServer(async (req, res) => {
       const items = await supabaseRestRequest('admin_audit_logs', { select: 'id,admin_id,action,target_type,target_id,details,created_at', order: 'created_at.desc', limit: '100' });
       return json(res, 200, { ok: true, items: items || [] });
     });
+  }
+
+  // UPO Online Directory V1. Isolated from Admin and existing gameplay APIs.
+  if (url.pathname.startsWith('/api/online/')) {
+    try {
+      const user = await authenticatedSupabaseUser(req);
+
+      // Server-authoritative pack opening. The client sends only a pack choice and idempotency key;
+      // card selection, rarity, variant, POWER, price, pity and wallet changes are server controlled.
+      if (req.method === 'GET' && url.pathname === '/api/online/pack-state') {
+        if (!ONLINE_PACK_ENGINE) {
+          return json(res, 503, { error: 'Catalog mở pack Online chưa sẵn sàng trên máy chủ.' });
+        }
+        try {
+          const [states, wallets] = await Promise.all([
+            supabaseRestRequest('upo_online_pack_state', {
+              select: 'pity_legendary,pity_mythic,updated_at',
+              user_id: 'eq.' + user.id,
+              limit: '1'
+            }),
+            supabaseRestRequest('wallets', {
+              select: 'coins,diamonds,premium_tickets,updated_at',
+              player_id: 'eq.' + user.id,
+              limit: '1'
+            })
+          ]);
+          const state = (states || [])[0] || { pity_legendary: 0, pity_mythic: 0 };
+          const wallet = (wallets || [])[0] || null;
+          return json(res, 200, {
+            ok: true,
+            pity: {
+              legendary: Math.max(0, Math.min(19, Number(state.pity_legendary) || 0)),
+              mythic: Math.max(0, Math.min(99, Number(state.pity_mythic) || 0)),
+              updated_at: state.updated_at || null
+            },
+            wallet: wallet ? {
+              coins: Math.max(0, Number(wallet.coins) || 0),
+              diamonds: Math.max(0, Number(wallet.diamonds) || 0),
+              premium_tickets: Math.max(0, Number(wallet.premium_tickets) || 0),
+              updated_at: wallet.updated_at || null
+            } : { coins: 0, diamonds: 0, premium_tickets: 0, updated_at: null },
+            packs: ONLINE_PACK_ENGINE.packs,
+            cards_per_pack: 10,
+            mode: 'server_authoritative'
+          });
+        } catch (error) {
+          if (/upo_online_pack_state|schema cache|relation .* does not exist/i.test(String(error.message || ''))) {
+            return json(res, 503, { error: 'Chưa cài upo_online_pack_opening_v1.sql sau migration kho Online. Ví local vẫn được giữ nguyên.' });
+          }
+          throw error;
+        }
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/online/open-packs') {
+        if (rateLimited(req, 'online-pack-opening', 12, 60_000, user.id)) {
+          return json(res, 429, { error: 'Bạn mở pack Online quá nhanh. Hãy thử lại sau.' });
+        }
+        if (!ONLINE_PACK_ENGINE) {
+          return json(res, 503, { error: 'Catalog mở pack Online chưa sẵn sàng trên máy chủ.' });
+        }
+        const body = await readBody(req);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return json(res, 400, { error: 'Dữ liệu mở pack Online không hợp lệ.' });
+        }
+        const packKey = String(body.pack_key || '');
+        const premium = body.premium === true;
+        const packCount = Number(body.pack_count);
+        const usePremiumTicket = body.use_premium_ticket === true;
+        const idempotencyKey = String(body.idempotency_key || '').trim();
+        const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+        if (!uuidPattern.test(idempotencyKey)) {
+          return json(res, 400, { error: 'Thiếu mã giao dịch mở pack hợp lệ. Hãy gửi idempotency_key dạng UUID.' });
+        }
+        if (!['pokemon','football','meme','basketball','anime_heroes','supercar'].includes(packKey) ||
+            !Number.isInteger(packCount) || ![1,5,10].includes(packCount)) {
+          return json(res, 400, { error: 'Chỉ hỗ trợ 6 pack hiện có và số lượng ×1, ×5 hoặc ×10.' });
+        }
+        if (usePremiumTicket && (!premium || packCount !== 1)) {
+          return json(res, 400, { error: 'Vé Premium chỉ dùng cho một Premium Pack ×1.' });
+        }
+
+        const messages = {
+          insufficient_coins: 'Ví Online không đủ Coins để mở pack này.',
+          insufficient_premium_tickets: 'Ví Online không có đủ Premium Ticket.',
+          idempotency_conflict: 'Mã giao dịch đã được dùng cho một yêu cầu mở pack khác.',
+          invalid_pack_request: 'Yêu cầu mở pack không hợp lệ.',
+          invalid_ticket_request: 'Vé Premium chỉ dùng cho Premium Pack ×1.',
+          invalid_card_results: 'Catalog thẻ máy chủ không hợp lệ; chưa trừ ví.',
+          invalid_card_count: 'Số thẻ trả về không khớp số pack; chưa trừ ví.'
+        };
+
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          try {
+            const states = await supabaseRestRequest('upo_online_pack_state', {
+              select: 'pity_legendary,pity_mythic',
+              user_id: 'eq.' + user.id,
+              limit: '1'
+            });
+            const state = (states || [])[0] || { pity_legendary: 0, pity_mythic: 0 };
+            const pityLegendary = Math.max(0, Math.min(19, Number(state.pity_legendary) || 0));
+            const pityMythic = Math.max(0, Math.min(99, Number(state.pity_mythic) || 0));
+            const opening = ONLINE_PACK_ENGINE.open({
+              packKey,
+              premium,
+              packCount,
+              usePremiumTicket,
+              pityLegendary,
+              pityMythic
+            });
+            const cards = opening.items.map((card) => ({
+              card_instance_id: card.id,
+              card_id: card.cardId,
+              pack_key: card.packKey,
+              rarity: card.rarity,
+              variant: card.variant,
+              base_power: card.basePower,
+              power: card.power,
+              star_level: 1,
+              obtained_via: 'pack',
+              card_data: card
+            }));
+            const result = await supabaseRestRequest('rpc/upo_online_open_packs', {}, {
+              method: 'POST',
+              body: {
+                p_user_id: user.id,
+                p_idempotency_key: idempotencyKey,
+                p_pack_key: packKey,
+                p_is_premium: premium,
+                p_pack_count: packCount,
+                p_use_premium_ticket: usePremiumTicket,
+                p_expected_pity_legendary: pityLegendary,
+                p_expected_pity_mythic: pityMythic,
+                p_pity_legendary_after: opening.pityAfter.legendary,
+                p_pity_mythic_after: opening.pityAfter.mythic,
+                p_cards: cards
+              }
+            });
+            if (result && result.ok === false && result.error === 'pity_state_changed') {
+              continue;
+            }
+            if (!result || result.ok !== true) {
+              const code = result && result.error || 'pack_open_failed';
+              const status = ['insufficient_coins','insufficient_premium_tickets','idempotency_conflict'].includes(code) ? 409 : 400;
+              return json(res, status, {
+                error: messages[code] || 'Máy chủ chưa thể mở pack Online lúc này.',
+                code,
+                coins_required: result && result.coins_required
+              });
+            }
+            return json(res, 200, result);
+          } catch (error) {
+            if (error.code === 'SUPABASE_DATA_API' &&
+                /upo_online_open_packs|upo_online_pack_state|upo_online_cards|schema cache|function/i.test(String(error.message || ''))) {
+              return json(res, 503, { error: 'Chưa cài upo_online_pack_opening_v1.sql sau migration kho Online. Chưa có giao dịch nào được xác nhận.' });
+            }
+            throw error;
+          }
+        }
+        return json(res, 409, { error: 'Trạng thái Pity vừa thay đổi do một lượt mở khác. Hãy thử lại bằng một giao dịch mới.', code: 'pity_state_changed' });
+      }
+
+      // Read-only view of the existing server wallet. This is diagnostic/sync groundwork;
+      // it deliberately does not overwrite the browser save or transfer local balances.
+      if (req.method === 'GET' && url.pathname === '/api/online/wallet') {
+        const wallets = await supabaseRestRequest('wallets', {
+          select: 'coins,diamonds,premium_tickets,updated_at',
+          player_id: 'eq.' + user.id,
+          limit: '1'
+        });
+        const wallet = (wallets || [])[0] || null;
+        return json(res, 200, {
+          ok: true,
+          wallet: wallet ? {
+            coins: Math.max(0, Number(wallet.coins) || 0),
+            diamonds: Math.max(0, Number(wallet.diamonds) || 0),
+            premium_tickets: Math.max(0, Number(wallet.premium_tickets) || 0),
+            updated_at: wallet.updated_at || null
+          } : null,
+          mode: 'read_only',
+          note: 'Ví server hiện có; chưa tự động ghi đè ví trong save trình duyệt.'
+        });
+      }
+
+      // Server-owned reward cards are imported from immutable reward receipts only.
+      // Client-provided collection snapshots are never accepted as inventory evidence.
+      if (req.method === 'POST' && url.pathname === '/api/online/inventory/sync-rewards') {
+        if (rateLimited(req, 'online-inventory-sync', 10, 60_000, user.id)) {
+          return json(res, 429, { error: 'Bạn đồng bộ kho thẻ quá nhanh. Hãy thử lại sau.' });
+        }
+        const receipts = await supabaseRestRequest('player_reward_receipts', {
+          select: 'id,source_type,source_id,card_data,claimed_at',
+          player_id: 'eq.' + user.id,
+          order: 'claimed_at.asc',
+          limit: '1000'
+        });
+        const rows = [];
+        for (const receipt of (receipts || [])) {
+          const card = receipt && receipt.card_data;
+          if (!card || typeof card !== 'object' || Array.isArray(card)) continue;
+          const cardId = cleanText(card.cardId || card.card_id, 100);
+          const packKey = cleanText(card.packKey || card.pack_key, 40);
+          const rarity = cleanText(card.rarity, 24);
+          const variant = ['Normal','Foil','Holographic','Animated','Aurora','Glitch'].includes(card.variant) ? card.variant : 'Normal';
+          const power = Number(card.power ?? card.basePower ?? card.base_power);
+          const starLevel = Number(card.starLevel ?? card.star_level ?? 1);
+          const obtainedVia = receipt.source_type === 'server_gift' ? 'gift' :
+            (receipt.source_type === 'redeem_code' ? 'redeem' : '');
+          if (!obtainedVia || !/^[A-Z]{3}-[0-9]{3}$/.test(cardId) ||
+              !/^(pokemon|football|meme|basketball|anime_heroes|supercar)$/.test(packKey) ||
+              !RARITIES.includes(rarity) || !Number.isInteger(power) || power < 0 || power > 600 ||
+              !Number.isInteger(starLevel) || starLevel < 1 || starLevel > 10) continue;
+          rows.push({
+            user_id: user.id,
+            card_id: cardId,
+            pack_key: packKey,
+            rarity,
+            variant,
+            base_power: Math.max(0, Math.min(600, Math.floor(Number(card.basePower ?? card.base_power ?? power) || 0))),
+            power,
+            star_level: starLevel,
+            obtained_via: obtainedVia,
+            source_reference: obtainedVia + ':' + String(receipt.source_id),
+            acquired_at: receipt.claimed_at || new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            card_data: card
+          });
+        }
+        if (rows.length) {
+          await supabaseRestRequest('upo_online_cards', { on_conflict: 'user_id,obtained_via,source_reference' }, {
+            method: 'POST',
+            prefer: 'resolution=merge-duplicates,return=minimal',
+            body: rows
+          });
+        }
+        const profileRows = await supabaseRestRequest('upo_online_profiles', {
+          select: 'verified_card_count,verified_total_power,verified_inventory_updated_at',
+          user_id: 'eq.' + user.id,
+          limit: '1'
+        });
+        const verified = (profileRows || [])[0] || {
+          verified_card_count: 0, verified_total_power: 0, verified_inventory_updated_at: null
+        };
+        return json(res, 200, { ok: true, imported_receipts: rows.length,
+          card_count: Number(verified.verified_card_count) || 0,
+          total_power: Number(verified.verified_total_power) || 0,
+          verified_inventory_updated_at: verified.verified_inventory_updated_at || null,
+          note: 'Chỉ gồm thẻ quà/redeem và pack Online đã ghi nhận ở máy chủ; pack offline chưa được tính.' });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/online/inventory') {
+        const cards = await supabaseRestRequest('upo_online_cards', {
+          select: 'card_instance_id,card_id,pack_key,rarity,variant,base_power,power,star_level,obtained_via,acquired_at,card_data',
+          user_id: 'eq.' + user.id,
+          order: 'acquired_at.desc',
+          limit: '1000'
+        });
+        return json(res, 200, { ok: true, items: cards || [] });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/online/evolve') {
+        if (rateLimited(req, 'online-evolution', 12, 60_000, user.id)) {
+          return json(res, 429, { error: 'Bạn tiến hóa thẻ Online quá nhanh. Hãy thử lại sau.' });
+        }
+        const body = await readBody(req);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return json(res, 400, { error: 'Dữ liệu tiến hóa không hợp lệ.' });
+        }
+        const cardInstanceId = String(body.card_instance_id || '').trim();
+        const idempotencyKey = String(body.idempotency_key || '').trim();
+        const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+        if (!uuidPattern.test(cardInstanceId)) {
+          return json(res, 400, { error: 'ID thẻ Online không hợp lệ.' });
+        }
+        if (!uuidPattern.test(idempotencyKey)) {
+          return json(res, 400, { error: 'Thiếu mã giao dịch chống trừ xu lặp. Hãy tạo idempotency_key dạng UUID.' });
+        }
+        let result;
+        try {
+          result = await supabaseRestRequest('rpc/upo_online_evolve_card', {}, {
+            method: 'POST',
+            body: {
+              p_user_id: user.id,
+              p_idempotency_key: idempotencyKey,
+              p_card_instance_id: cardInstanceId
+            }
+          });
+        } catch (error) {
+          if (error.code === 'SUPABASE_DATA_API' && /upo_online_evolve_card|schema cache|function/i.test(String(error.message || ''))) {
+            return json(res, 503, { error: 'Chưa cài upo_online_evolution_v1.sql trong Supabase. Hãy cài migration sau upo_online_inventory_v1.sql.' });
+          }
+          throw error;
+        }
+        if (!result || result.ok !== true) {
+          const code = result && result.error;
+          const status = code === 'card_not_found' ? 404 :
+            (['insufficient_duplicates','insufficient_coins','max_evolution','idempotency_conflict','card_locked'].includes(code) ? 409 : 400);
+          const messages = {
+            card_not_found:'Không tìm thấy thẻ Online trong kho của tài khoản này.',
+            card_locked:'Hãy mở khóa thẻ trước khi tiến hóa.',
+            boss_not_evolvable:'Thẻ Boss không thể tiến hóa.',
+            max_evolution:'Thẻ đã đạt cấp tiến hóa tối đa 10★.',
+            unsupported_rarity:'Độ hiếm của thẻ chưa hỗ trợ tiến hóa.',
+            insufficient_duplicates:'Chưa đủ thẻ trùng cùng Card ID và độ hiếm.',
+            insufficient_coins:'Ví Online không đủ Coins để tiến hóa.',
+            idempotency_conflict:'Mã giao dịch đã được dùng cho một yêu cầu khác.'
+          };
+          return json(res, status, {
+            error: messages[code] || 'Máy chủ chưa thể tiến hóa thẻ Online lúc này.',
+            code: code || 'evolution_failed',
+            required: result && result.required,
+            available: result && result.available,
+            coins_required: result && result.coins_required
+          });
+        }
+        return json(res, 200, result);
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/online/profile') {
+        const rows = await supabaseRestRequest('upo_online_profiles', {
+          select: 'user_id,display_name,avatar,frame,equipped_title,total_power,card_count,is_public,updated_at',
+          user_id: 'eq.' + user.id,
+          limit: '1'
+        });
+        return json(res, 200, { ok: true, profile: (rows || [])[0] || null });
+      }
+
+      if (req.method === 'PUT' && url.pathname === '/api/online/profile') {
+        if (rateLimited(req, 'online-profile-save', 20, 60_000, user.id)) {
+          return json(res, 429, { error: 'Bạn cập nhật hồ sơ quá nhanh. Hãy thử lại sau.' });
+        }
+        const body = await readBody(req);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return json(res, 400, { error: 'Dữ liệu hồ sơ không hợp lệ.' });
+        }
+        const displayName = cleanText(body.display_name, 22, 'UPO PLAYER');
+        const avatar = cleanText(body.avatar, 8, '👑');
+        const frame = ['classic', 'gold', 'aurora', 'dongson'].includes(body.frame) ? body.frame : 'classic';
+        const equippedTitle = cleanText(body.equipped_title, 40, 'TÂN BINH');
+        // POWER/card_count are maintained only by the protected inventory trigger.
+        // Never accept browser-supplied totals or overwrite server-calculated aggregates here.
+        const isPublic = body.is_public === true;
+        const saved = await supabaseRestRequest('upo_online_profiles', { on_conflict: 'user_id' }, {
+          method: 'POST',
+          prefer: 'resolution=merge-duplicates,return=representation',
+          body: {
+            user_id: user.id, display_name: displayName, avatar, frame,
+            equipped_title: equippedTitle, is_public: isPublic, updated_at: new Date().toISOString()
+          }
+        });
+        return json(res, 200, { ok: true, profile: (saved || [])[0] || null });
+      }
+
+      if (req.method === 'GET' && (url.pathname === '/api/online/players' || url.pathname === '/api/online/leaderboard')) {
+        if (rateLimited(req, 'online-directory-read', 60, 60_000, user.id)) {
+          return json(res, 429, { error: 'Bạn tải danh sách quá nhanh. Hãy thử lại sau.' });
+        }
+        const leaderboard = url.pathname.endsWith('/leaderboard');
+        const query = {
+          select: 'display_name,avatar,frame,equipped_title,total_power,card_count',
+          is_public: 'eq.true',
+          order: leaderboard ? 'total_power.desc,updated_at.desc' : 'display_name.asc',
+          limit: String(Math.max(1, Math.min(50, Number(url.searchParams.get('limit')) || 30)))
+        };
+        const rawSearch = url.searchParams.get('q') || '';
+        const search = cleanText(rawSearch, 22).replace(/[^\p{L}\p{N} _-]/gu, '');
+        // A non-empty query that contains no searchable characters must not
+        // silently fall back to returning the entire public directory.
+        if (!leaderboard && rawSearch.trim() && !search) {
+          return json(res, 200, { ok: true, items: [], mode: 'directory' });
+        }
+        if (!leaderboard && search) query.display_name = 'ilike.*' + search + '*';
+        const rows = await supabaseRestRequest('upo_online_profiles', query);
+        return json(res, 200, { ok: true, items: rows || [], mode: leaderboard ? 'verified_reward_power' : 'directory' });
+      }
+
+      return json(res, 404, { error: 'Không tìm thấy API Online này.' });
+    } catch (error) {
+      if (error.code === 'SUPABASE_DATA_API') {
+        console.error('[UPO Online] Supabase request failed:', error.message);
+        return json(res, error.status || 502, { error: 'Dịch vụ UPO Online đang gặp sự cố. Hãy thử lại sau.' });
+      }
+      return json(res, error.status || 500, { error: error.message || 'Không thể tải UPO Online.' });
+    }
   }
 
   pruneRooms();
@@ -1628,6 +2124,11 @@ const server = http.createServer(async (req, res) => {
     return json(res, 404, { error: 'Không tìm thấy API này.' });
   } catch (error) {
     return json(res, error.status || 500, { error: error.message || 'Lỗi máy chủ.' });
+  }
+  } catch (error) {
+    console.error('[UPO HTTP] Request failed:', error && error.message ? error.message : error);
+    if (!res.headersSent) return json(res, error.status || 500, { error: error.message || 'Lỗi máy chủ.' });
+    if (!res.writableEnded) res.end();
   }
 });
 

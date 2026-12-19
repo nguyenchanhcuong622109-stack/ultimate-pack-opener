@@ -1,0 +1,33 @@
+name: UPO Online pack checks
+
+on:
+  push:
+    branches:
+      - feature/upo-authoritative-power-foundation
+    paths:
+      - 'UPO_Online_Starter_Kit/UPO_Online_Starter_Kit/**'
+      - '.github/workflows/upo-online-pack-checks.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'UPO_Online_Starter_Kit/UPO_Online_Starter_Kit/**'
+      - '.github/workflows/upo-online-pack-checks.yml'
+
+jobs:
+  pack-engine:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: UPO_Online_Starter_Kit/UPO_Online_Starter_Kit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check server and pack engine syntax
+        run: |
+          node --check server.js
+          node --check upo_online_pack_engine.js
+      - name: Run pack engine and inline UI tests
+        run: npm test
