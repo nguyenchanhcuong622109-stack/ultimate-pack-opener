@@ -95,6 +95,10 @@ begin
     return jsonb_build_object('ok', false, 'error', 'card_not_found');
   end if;
 
+  if coalesce(v_target.card_data->>'fav','false') = 'true'
+     or coalesce(v_target.card_data->>'favorite','false') = 'true' then
+    return jsonb_build_object('ok', false, 'error', 'card_locked');
+  end if;
   if v_target.rarity = 'Boss' then
     return jsonb_build_object('ok', false, 'error', 'boss_not_evolvable');
   end if;
@@ -138,6 +142,8 @@ begin
          and card_id = v_target.card_id
          and rarity = v_target.rarity
          and card_instance_id <> v_target.card_instance_id
+         and coalesce(card_data->>'fav','false') <> 'true'
+         and coalesce(card_data->>'favorite','false') <> 'true'
        order by case variant
          when 'Normal' then 0 when 'Foil' then 1 when 'Holographic' then 2
          when 'Aurora' then 3 when 'Glitch' then 4 when 'Animated' then 5
