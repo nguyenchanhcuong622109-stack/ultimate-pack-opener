@@ -1194,8 +1194,14 @@ const server = http.createServer(async (req, res) => {
           order: leaderboard ? 'total_power.desc,updated_at.desc' : 'display_name.asc',
           limit: String(Math.max(1, Math.min(50, Number(url.searchParams.get('limit')) || 30)))
         };
-        const search = cleanText(url.searchParams.get('q'), 22);
-        if (!leaderboard && search) query.display_name = 'ilike.*' + search.replace(/[^\p{L}\p{N} _-]/gu, '') + '*';
+        const rawSearch = url.searchParams.get('q') || '';
+        const search = cleanText(rawSearch, 22).replace(/[^\p{L}\p{N} _-]/gu, '');
+        // A non-empty query that contains no searchable characters must not
+        // silently fall back to returning the entire public directory.
+        if (!leaderboard && rawSearch.trim() && !search) {
+          return json(res, 200, { ok: true, items: [], mode: 'directory' });
+        }
+        if (!leaderboard && search) query.display_name = 'ilike.*' + search + '*';
         const rows = await supabaseRestRequest('upo_online_profiles', query);
         return json(res, 200, { ok: true, items: rows || [], mode: leaderboard ? 'reported_power' : 'directory' });
       }
