@@ -2095,7 +2095,8 @@ const server = http.createServer(async (req, res) => {
           const power = Number(card.power ?? card.basePower ?? card.base_power);
           const starLevel = Number(card.starLevel ?? card.star_level ?? 1);
           const obtainedVia = receipt.source_type === 'server_gift' ? 'gift' :
-            (receipt.source_type === 'redeem_code' ? 'redeem' : '');
+            (receipt.source_type === 'redeem_code' ? 'redeem' :
+              (receipt.source_type === 'admin_card' ? 'admin' : ''));
           if (!obtainedVia || !/^[A-Z]{3}-[0-9]{3}$/.test(cardId) ||
               !/^(pokemon|football|meme|basketball|anime_heroes|supercar)$/.test(packKey) ||
               !RARITIES.includes(rarity) || !Number.isInteger(power) || power < 0 || power > 600 ||
@@ -2110,7 +2111,9 @@ const server = http.createServer(async (req, res) => {
             power,
             star_level: starLevel,
             obtained_via: obtainedVia,
-            source_reference: obtainedVia + ':' + String(receipt.source_id),
+            source_reference: receipt.source_type === 'admin_card'
+              ? 'admin-card:' + String(receipt.source_id)
+              : obtainedVia + ':' + String(receipt.source_id),
             acquired_at: receipt.claimed_at || new Date().toISOString(),
             updated_at: new Date().toISOString(),
             card_data: card
