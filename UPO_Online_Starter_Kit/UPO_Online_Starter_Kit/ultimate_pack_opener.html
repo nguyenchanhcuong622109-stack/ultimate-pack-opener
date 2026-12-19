@@ -1045,7 +1045,7 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
       <p class="tiny">Quà do nhà phát hành công bố. Khách chưa có tài khoản vẫn có thể nhận; mỗi hồ sơ chỉ nhận mỗi gói một lần.</p>
       <div id="serverGiftList" class="teacher-gift-list"><div class="tiny">Đăng nhập tài khoản UPO để tải quà server.</div></div>
      </section>
-     <section class="player-service-subpanel" id="publisherEventsPanel">
+     <section class="panel section player-service-subpanel publisher-home-event-panel" id="publisherEventsPanel">
       <div class="player-service-subtitle">📅 SERVER EVENTS · SỰ KIỆN UPO <button type="button" class="secondary" id="serverEventRefresh">LÀM MỚI</button></div>
       <p class="tiny">Sự kiện do Admin tạo và phát hành sẽ xuất hiện tại đây theo đúng lịch máy chủ. Khách cũng có thể xem; nhận thưởng sẽ tạo phiên khách tự động.</p>
       <div id="serverEventList" class="teacher-gift-list"><div class="tiny">Đang tải sự kiện từ máy chủ...</div></div>
@@ -3335,6 +3335,23 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
   });
   if(session()?.access_token)loadState();
   else renderSummary();
+})();
+</script>
+
+
+<script>
+/* Move only the publisher's live event panel from More into Home. */
+(function movePublisherEventsToHome(){
+  const move = () => {
+    const events = document.getElementById('publisherEventsPanel');
+    const home = document.getElementById('rivalPanel');
+    if (events && home) home.insertAdjacentElement('afterend', events);
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', move, {once:true});
+  } else {
+    move();
+  }
 })();
 </script>
 
