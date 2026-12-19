@@ -37,7 +37,7 @@ create unique index if not exists upo_online_cards_source_unique_idx
   on public.upo_online_cards (user_id, obtained_via, source_reference);
 
 alter table public.upo_online_cards enable row level security;
-revoke all on public.upo_online_cards from anon, authenticated;
+revoke all on public.upo_online_cards from public, anon, authenticated;
 grant select, insert, update, delete on public.upo_online_cards to service_role;
 
 -- Keep the public directory's aggregate fields in sync with the protected inventory.
@@ -46,7 +46,7 @@ create or replace function public.upo_recalculate_online_profile_power()
 returns trigger
 language plpgsql
 security definer
-set search_path = pg_catalog, public
+set search_path = pg_catalog
 as $$
 declare
   affected_user uuid;
@@ -94,7 +94,7 @@ create or replace function public.upo_initialize_online_profile_power()
 returns trigger
 language plpgsql
 security definer
-set search_path = pg_catalog, public
+set search_path = pg_catalog
 as $$
 declare
   calculated_power bigint;
