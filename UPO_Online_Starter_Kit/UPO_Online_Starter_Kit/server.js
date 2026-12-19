@@ -72,9 +72,11 @@ function cleanText(value, max, fallback = '') {
     .slice(0, max) || fallback;
 }
 
-function rateLimited(req, bucket, limit, windowMs) {
+function rateLimited(req, bucket, limit, windowMs, identity = '') {
   const ip = req.socket.remoteAddress || 'unknown';
-  const key = `${ip}:${bucket}`;
+  // Authenticated Online routes use the account ID so users behind one hosting proxy
+  // do not consume each other's rate-limit budget. Other routes keep the IP-based key.
+  const key = `${identity ? 'user:' + identity : ip}:${bucket}`;
   const now = Date.now();
   let entry = rateBuckets.get(key);
   if (!entry || now - entry.start >= windowMs) { entry = { start: now, count: 0 }; rateBuckets.set(key, entry); }
@@ -1158,7 +1160,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (req.method === 'PUT' && url.pathname === '/api/online/profile') {
-        if (rateLimited(req, 'online-profile-save', 20, 60_000)) {
+        if (rateLimited(req, 'online-profile-save', 20, 60_000, user.id)) {
           return json(res, 429, { error: 'Bạn cập nhật hồ sơ quá nhanh. Hãy thử lại sau.' });
         }
         const body = await readBody(req);
@@ -1182,7 +1184,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (req.method === 'GET' && (url.pathname === '/api/online/players' || url.pathname === '/api/online/leaderboard')) {
-        if (rateLimited(req, 'online-directory-read', 60, 60_000)) {
+        if (rateLimited(req, 'online-directory-read', 60, 60_000, user.id)) {
           return json(res, 429, { error: 'Bạn tải danh sách quá nhanh. Hãy thử lại sau.' });
         }
         const leaderboard = url.pathname.endsWith('/leaderboard');
