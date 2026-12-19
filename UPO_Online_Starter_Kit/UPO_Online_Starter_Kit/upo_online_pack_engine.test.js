@@ -37,6 +37,42 @@ test('opens ten server-generated cards for every supported pack', () => {
   }
 });
 
+test('uses Admin custom-card POWER and configured per-pack drop probability', () => {
+  const engine = createPackEngine({
+    databasePath,
+    randomInt: (min) => min,
+    randomUUID: () => '11111111-1111-4111-8111-111111111111'
+  });
+  const customCards = [{
+    card_id: 'CUS-001', name: 'UPO Custom Hero', emoji: '🌟',
+    rarity: 'Common', power: 587, pack_key: 'pokemon',
+    drop_weight: 100, version: 2, is_active: true,
+    description: 'Thẻ được tạo bởi Card Creator.'
+  }];
+  const result = engine.open({
+    packKey: 'pokemon', premium: false, packCount: 1,
+    pityLegendary: 0, pityMythic: 0, customCards
+  });
+  assert.equal(result.items.length, 10);
+  assert.ok(result.items.every((card) => card.cardId === 'CUS-001'));
+  assert.ok(result.items.every((card) => card.power === 587 && card.basePower === 587));
+  assert.ok(result.items.every((card) => card.isCustomCard === true && card.customCardVersion === 2));
+});
+
+test('does not apply custom cards configured for another pack or rarity', () => {
+  const engine = createPackEngine({ databasePath, randomInt: (min) => min });
+  const customCards = [{
+    card_id: 'CUS-002', name: 'Wrong Pack Custom', emoji: '🪐',
+    rarity: 'Common', power: 500, pack_key: 'football',
+    drop_weight: 100, version: 1, is_active: true
+  }];
+  const result = engine.open({
+    packKey: 'pokemon', premium: false, packCount: 1,
+    pityLegendary: 0, pityMythic: 0, customCards
+  });
+  assert.ok(result.items.every((card) => card.cardId !== 'CUS-002'));
+});
+
 test('uses the existing Premium pricing and bundle discounts', () => {
   const engine = createPackEngine({ databasePath, randomInt: (min) => min });
   const open = (packCount) => engine.open({
