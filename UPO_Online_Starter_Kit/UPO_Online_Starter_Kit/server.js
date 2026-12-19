@@ -1811,7 +1811,8 @@ const server = http.createServer(async (req, res) => {
               packCount,
               usePremiumTicket,
               pityLegendary,
-              pityMythic
+              pityMythic,
+              customCards: engineCustomCards
             });
             const cards = opening.items.map((card) => ({
               card_instance_id: card.id,
