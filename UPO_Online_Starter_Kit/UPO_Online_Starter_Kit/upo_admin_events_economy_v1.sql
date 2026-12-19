@@ -681,12 +681,3 @@ grant execute on function public.upo_online_open_packs(
 ) to service_role;
 
 commit;
-
-revoke all on function public.upo_online_open_packs(
-  uuid, uuid, text, boolean, integer, boolean, integer, integer, integer, integer, jsonb
-) from public, anon, authenticated;
-grant execute on function public.upo_online_open_packs(
-  uuid, uuid, text, boolean, integer, boolean, integer, integer, integer, integer, jsonb
-) to service_role;
-
-commit;
