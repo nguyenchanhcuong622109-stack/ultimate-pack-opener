@@ -2536,5 +2536,72 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
 })();
 </script>
 
+<script>
+/* UPO Online Directory V1: additive UI only; does not modify the local save. */
+(function initUpoOnlineDirectory(){
+  const byId=id=>document.getElementById(id);
+  const status=byId('upoOnlineProfileStatus');
+  const sessionReady=()=>typeof readPlayerSession==='function'&&!!readPlayerSession()?.access_token;
+  function renderRows(targetId,items,ranked){
+    const host=byId(targetId);if(!host)return;
+    host.replaceChildren();
+    if(!Array.isArray(items)||!items.length){const empty=document.createElement('p');empty.className='tiny';empty.textContent='Chưa có người chơi phù hợp.';host.appendChild(empty);return;}
+    items.forEach((item,index)=>{
+      const row=document.createElement('div');row.className='upo-online-row';
+      const avatar=document.createElement('span');avatar.className='upo-online-avatar';avatar.textContent=String(item.avatar||'👑');row.appendChild(avatar);
+      const main=document.createElement('div');main.className='upo-online-row-main';
+      const name=document.createElement('b');name.textContent=(ranked?(index+1)+'. ':'')+String(item.display_name||'UPO PLAYER');main.appendChild(name);
+      const meta=document.createElement('small');meta.textContent=String(item.equipped_title||'TÂN BINH')+' · '+String(item.card_count||0)+' thẻ';main.appendChild(meta);row.appendChild(main);
+      const power=document.createElement('span');power.className='upo-online-row-power';power.textContent=(Number(item.total_power)||0).toLocaleString('en-US')+' POWER';row.appendChild(power);
+      host.appendChild(row);
+    });
+  }
+  async function loadList(path,targetId,query){
+    if(!sessionReady())throw new Error('Hãy đăng nhập tài khoản UPO trước.');
+    const params=new URLSearchParams({limit:'30'});if(query)params.set('q',query);
+    const data=await playerApiRequest(path+'?'+params.toString());
+    renderRows(targetId,data.items||[],path.endsWith('leaderboard'));
+  }
+  byId('upoOnlineSyncProfile')?.addEventListener('click',async()=>{
+    const button=byId('upoOnlineSyncProfile');
+    if(!sessionReady()){if(status)status.textContent='🔐 Hãy đăng nhập tài khoản UPO trước.';return;}
+    button.disabled=true;
+    try{
+      const profile=state.profile||{};
+      const totalPower=(Array.isArray(state.collection)?state.collection:[]).reduce((sum,card)=>sum+Math.max(0,Number(card.power)||0),0);
+      const data=await playerApiRequest('/api/online/profile',{method:'PUT',body:{
+        display_name:profile.name||'UPO PLAYER',avatar:profile.avatar||'👑',
+        frame:profile.frame||'classic',equipped_title:profile.equippedTitle||'TÂN BINH',
+        total_power:totalPower,card_count:Array.isArray(state.collection)?state.collection.length:0,
+        is_public:!!byId('upoOnlinePublic')?.checked
+      }});
+      if(status)status.textContent='✅ Đã đồng bộ hồ sơ Online. POWER đang ở chế độ tự khai báo, chưa xác minh chống chỉnh sửa.';
+      if(data.profile&&!data.profile.is_public&&status)status.textContent='✅ Đã lưu hồ sơ ở chế độ riêng tư; hồ sơ không xuất hiện trong danh sách công khai.';
+    }catch(error){if(status)status.textContent='❌ '+error.message;}
+    finally{button.disabled=false;}
+  });
+  byId('upoOnlineLoadLeaderboard')?.addEventListener('click',async()=>{
+    const button=byId('upoOnlineLoadLeaderboard');button.disabled=true;
+    try{await loadList('/api/online/leaderboard','upoOnlineLeaderboard','');}
+    catch(error){byId('upoOnlineLeaderboard').textContent='❌ '+error.message;}
+    finally{button.disabled=false;}
+  });
+  byId('upoOnlineLoadPlayers')?.addEventListener('click',async()=>{
+    const button=byId('upoOnlineLoadPlayers');button.disabled=true;
+    try{await loadList('/api/online/players','upoOnlinePlayers','');}
+    catch(error){byId('upoOnlinePlayers').textContent='❌ '+error.message;}
+    finally{button.disabled=false;}
+  });
+  byId('upoOnlineSearchButton')?.addEventListener('click',async()=>{
+    const button=byId('upoOnlineSearchButton');button.disabled=true;
+    try{await loadList('/api/online/players','upoOnlinePlayers',byId('upoOnlineSearch')?.value.trim()||'');}
+    catch(error){byId('upoOnlinePlayers').textContent='❌ '+error.message;}
+    finally{button.disabled=false;}
+  });
+  byId('upoOnlineSearch')?.addEventListener('keydown',event=>{if(event.key==='Enter')byId('upoOnlineSearchButton')?.click();});
+  if(status&&!sessionReady())status.textContent='Đăng nhập tài khoản UPO để đồng bộ hồ sơ và sử dụng danh sách Online.';
+})();
+</script>
+
 </body></html>
 
