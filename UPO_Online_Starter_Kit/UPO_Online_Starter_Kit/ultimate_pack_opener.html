@@ -2932,11 +2932,13 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
     try{
       const result=await playerApiRequest('/api/online/pack-state',{method:'GET'});
       const current=session();
-      if(!current?.access_token)return;
+      if(!current?.access_token||current.access_token!==startedToken||(startedUser&&current.user?.id!==startedUser))return;
       snapshot=result;
       status('✅ Đã tải ví Online. Mỗi lượt mở tạo thẻ và cập nhật Pity trực tiếp trên máy chủ.');
       renderSummary();
     }catch(error){
+      const current=session();
+      if(startedToken&&current?.access_token!==startedToken)return;
       snapshot=null;
       status('❌ '+error.message);
       renderSummary();
@@ -2955,15 +2957,15 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
       if(!choice.useTicket&&Number(snapshot.wallet?.coins||0)<choice.coinsCost){
         status('❌ Ví Online không đủ Coins. Ví offline không được sử dụng thay thế.');return;
       }
+      const idempotencyKey=window.crypto.randomUUID();
       pending={
-        key:window.crypto.randomUUID(),
+        key:idempotencyKey,
         userId:current.user?.id||'',
         body:{
           pack_key:choice.packKey,premium:choice.premium,pack_count:choice.packCount,
-          use_premium_ticket:choice.useTicket,idempotency_key:window.crypto.randomUUID()
+          use_premium_ticket:choice.useTicket,idempotency_key:idempotencyKey
         }
       };
-      pending.body.idempotency_key=pending.key;
     }
     if(pending.userId&&(current.user?.id||'')!==pending.userId){
       pending=null;status('Tài khoản đã thay đổi. Hãy tải lại ví trước khi mở pack.');renderSummary();return;
@@ -2980,7 +2982,6 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
         wallet:result.wallet||snapshot.wallet,
         pity:result.pity||snapshot.pity
       };
-      const used=pending.body;
       pending=null;
       renderCards(result.items);
       status('✅ Mở thành công '+number(result.card_count)+' thẻ · '+(result.premium?'PREMIUM':'STANDARD')+' '+(packNames[result.pack_key]||result.pack_key)+' ×'+result.pack_count+' · '+(Number(result.coins_spent)>0?'−'+number(result.coins_spent)+' Coins':(Number(result.premium_tickets_spent)>0?'−1 Premium Ticket':'miễn phí'))+'. Thẻ đã lưu trong kho Online.');
@@ -3000,6 +3001,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
   ['upoOnlinePackKey','upoOnlinePackPremium','upoOnlinePackCount'].forEach((id)=>{
     el(id)?.addEventListener('change',renderSummary);
   });
+  el('upoOnlineUseTicket')?.addEventListener('change',renderSummary);
   el('upoOnlinePackRefresh')?.addEventListener('click',loadState);
   el('upoOnlinePackOpen')?.addEventListener('click',openPacks);
   window.addEventListener('upo:session-changed',()=>{
