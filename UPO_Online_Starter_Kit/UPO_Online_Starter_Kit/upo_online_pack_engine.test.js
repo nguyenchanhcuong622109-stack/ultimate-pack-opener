@@ -227,3 +227,11 @@ test('password recovery has server-side Auth routes and a dedicated player UI', 
   assert.ok(html.includes('id="playerPasswordRecoverySubmit"'));
   assert.ok(html.includes("type!=='recovery'"));
 });
+
+
+test('Admin card reward receipts sync idempotently into Online inventory', () => {
+  const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+  assert.ok(server.includes("(receipt.source_type === 'admin_card' ? 'admin' : '')"));
+  assert.ok(server.includes("'admin-card:' + String(receipt.source_id)"));
+  assert.ok(server.includes("on_conflict: 'user_id,obtained_via,source_reference'"));
+});
