@@ -343,17 +343,10 @@ begin
   end if;
 
   v_environment := coalesce(p_cards -> 0 ->> 'economy_environment', 'production');
-  if v_environment not in ('production','preview') then
-    return jsonb_build_object('ok', false, 'error', 'invalid_economy_environment');
-  end if;
-  select * into v_economy
-  from public.upo_economy_settings
-  where environment = v_environment
-  for share;
-  if not found then
-    return jsonb_build_object('ok', false, 'error', 'economy_settings_unavailable');
-  end if;
-  if coalesce(p_cards -> 0 ->> 'economy_revision', '') !~ '^[0-9]{1,18}
+  if v_environment not in ('production','preview') then return jsonb_build_object('ok',false,'error','invalid_economy_environment'); end if;
+  select * into v_economy from public.upo_economy_settings where environment=v_environment for share;
+  if not found then return jsonb_build_object('ok',false,'error','economy_settings_unavailable'); end if;
+  if coalesce(p_cards -> 0 ->> 'economy_revision','')<>'' and coalesce(p_cards -> 0 ->> 'economy_revision','') !~ '^[0-9]{1,18}
 
   v_fingerprint := jsonb_build_object(
     'pack_key', p_pack_key,
@@ -374,7 +367,7 @@ begin
   end if;
 
   if v_expected_economy_revision is not null and v_expected_economy_revision <> v_economy.revision then
-    return jsonb_build_object('ok', false, 'error', 'economy_settings_changed');
+    return jsonb_build_object('ok',false,'error','economy_settings_changed');
   end if;
 
   insert into public.players (id, display_name)
@@ -499,38 +492,19 @@ begin
   return v_result;
 end;
 $$;
-
-revoke all on function public.upo_online_open_packs(
-  uuid, uuid, text, boolean, integer, boolean, integer, integer, integer, integer, jsonb
-) from public, anon, authenticated;
-grant execute on function public.upo_online_open_packs(
-  uuid, uuid, text, boolean, integer, boolean, integer, integer, integer, integer, jsonb
-) to service_role;
-
-commit;
-
-     and coalesce(p_cards -> 0 ->> 'economy_revision', '') <> '' then
-    return jsonb_build_object('ok', false, 'error', 'invalid_economy_revision');
+ then
+    return jsonb_build_object('ok',false,'error','invalid_economy_revision');
   end if;
-  v_expected_economy_revision := nullif(p_cards -> 0 ->> 'economy_revision', '')::bigint;
-
-  v_price := (v_economy.pack_prices ->> p_pack_key)::numeric;
-  if v_price is null or v_price < 1 or v_price > 1000000000 then
-    return jsonb_build_object('ok', false, 'error', 'invalid_economy_price');
-  end if;
+  v_expected_economy_revision:=nullif(p_cards -> 0 ->> 'economy_revision','')::bigint;
+  v_price:=(v_economy.pack_prices ->> p_pack_key)::numeric;
+  if v_price is null or v_price<1 or v_price>1000000000 then return jsonb_build_object('ok',false,'error','invalid_economy_price'); end if;
   if p_is_premium then
-    if p_pack_count = 5 then v_discount := v_economy.premium_discount_5;
-    elsif p_pack_count = 10 then v_discount := v_economy.premium_discount_10;
-    end if;
-    v_price := v_price * v_economy.premium_multiplier;
+    if p_pack_count=5 then v_discount:=v_economy.premium_discount_5;
+    elsif p_pack_count=10 then v_discount:=v_economy.premium_discount_10; end if;
+    v_price:=v_price*v_economy.premium_multiplier;
   end if;
-
-  if p_use_premium_ticket then
-    v_ticket_cost := 1;
-    v_cost := 0;
-  else
-    v_cost := floor(v_price * p_pack_count * (1 - v_discount));
-  end if;
+  if p_use_premium_ticket then v_ticket_cost:=1;v_cost:=0;
+  else v_cost:=floor(v_price*p_pack_count*(1-v_discount)); end if;
 
   v_fingerprint := jsonb_build_object(
     'pack_key', p_pack_key,
@@ -675,7 +649,7 @@ $$;
 
 revoke all on function public.upo_online_open_packs(
   uuid, uuid, text, boolean, integer, boolean, integer, integer, integer, integer, jsonb
-) from public, anon, authenticated;
+) from public,anon,authenticated;
 grant execute on function public.upo_online_open_packs(
   uuid, uuid, text, boolean, integer, boolean, integer, integer, integer, integer, jsonb
 ) to service_role;
