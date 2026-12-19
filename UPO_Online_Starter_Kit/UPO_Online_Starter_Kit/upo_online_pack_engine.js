@@ -97,7 +97,7 @@ function createPackEngine(options = {}) {
     }
   }
 
-  function drawOne(packKey, premium, pity, economyWeights) {
+  function drawOne(packKey, premium, pity, economyWeights, customCards = []) {
     const weights = economyWeights || (premium ? PREMIUM_WEIGHTS : STANDARD_WEIGHTS);
     let eligible = weights;
     if (pity.mythic >= 99) {
@@ -114,13 +114,28 @@ function createPackEngine(options = {}) {
     } else {
       pool = cardsByPack.get(packKey).filter((card) => card.rarity === rarity);
     }
+    const customPool = customCards.filter((card) =>
+      card && card.is_published === true && card.include_in_pack === true &&
+      Array.isArray(card.pack_keys) && card.pack_keys.includes(packKey) && card.rarity === rarity
+    );
+    pool = pool.concat(customPool);
     if (!pool.length) pool = cardsByPack.get(packKey).filter((card) => card.rarity === 'Common');
     if (!pool.length) throw new Error('No eligible cards for pack ' + packKey + ' and rarity ' + rarity + '.');
 
-    const source = pool[randomInt(0, pool.length)];
+    const sourceIndex = Number(weightedPick(pool.map((card, index) => {
+      const weight = card.is_custom_card === true ? Number(card.drop_weight ?? 1) : 1;
+      if (!Number.isFinite(weight) || weight < 0.01 || weight > 1000) {
+        throw new RangeError('Custom card drop weight is invalid.');
+      }
+      return [String(index), weight];
+    }), randomInt));
+    const source = pool[sourceIndex];
     const variant = weightedPick(VARIANT_WEIGHTS, randomInt);
     const powerRange = powerRanges[rarity];
-    const basePower = randomInt(Number(powerRange[0]), Number(powerRange[1]) + 1);
+    const isCustom = source.is_custom_card === true;
+    const basePower = isCustom
+      ? intInRange(source.power, 0, 600, 'Custom card POWER')
+      : randomInt(Number(powerRange[0]), Number(powerRange[1]) + 1);
     const id = randomUUID();
     const pack = packConfig.get(packKey);
     const cleanName = String(source.name);
@@ -175,7 +190,7 @@ function createPackEngine(options = {}) {
     }
     const items = [];
     for (let index = 0; index < packCount * 10; index += 1) {
-      const card = drawOne(packKey, premium, pity, configuredWeights);
+      const card = drawOne(packKey, premium, pity, configuredWeights, request.customCards || []);
       const rarityIndex = RARITY_ORDER.indexOf(card.rarity);
       pity.legendary = rarityIndex >= RARITY_ORDER.indexOf('Legendary') ? 0 : pity.legendary + 1;
       pity.mythic = rarityIndex >= RARITY_ORDER.indexOf('Mythic') ? 0 : pity.mythic + 1;
