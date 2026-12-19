@@ -27,6 +27,15 @@ create table if not exists public.upo_online_cards (
   updated_at timestamptz not null default now()
 );
 
+-- Keep legacy reported POWER visible until all acquisition paths are server-owned.
+-- Verified aggregates are stored separately during the staged migration.
+alter table public.upo_online_profiles
+  add column if not exists verified_total_power integer not null default 0
+    check (verified_total_power between 0 and 100000000),
+  add column if not exists verified_card_count integer not null default 0
+    check (verified_card_count between 0 and 100000),
+  add column if not exists verified_inventory_updated_at timestamptz;
+
 create index if not exists upo_online_cards_user_idx
   on public.upo_online_cards (user_id);
 alter table public.upo_online_cards
@@ -65,8 +74,9 @@ begin
       from public.upo_online_cards c
      where c.user_id = affected_user;
     update public.upo_online_profiles
-       set total_power = least(calculated_power, 100000000)::integer,
-           card_count = least(calculated_count, 100000)::integer,
+       set verified_total_power = least(calculated_power, 100000000)::integer,
+           verified_card_count = least(calculated_count, 100000)::integer,
+           verified_inventory_updated_at = now(),
            updated_at = now()
      where user_id = affected_user;
   end if;
@@ -80,8 +90,9 @@ begin
    where c.user_id = affected_user;
 
   update public.upo_online_profiles
-     set total_power = least(calculated_power, 100000000)::integer,
-         card_count = least(calculated_count, 100000)::integer,
+     set verified_total_power = least(calculated_power, 100000000)::integer,
+         verified_card_count = least(calculated_count, 100000)::integer,
+         verified_inventory_updated_at = now(),
          updated_at = now()
    where user_id = affected_user;
 
@@ -131,15 +142,16 @@ create trigger upo_online_cards_recalculate_profile
 after insert or update or delete on public.upo_online_cards
 for each row execute function public.upo_recalculate_online_profile_power();
 
--- Remove any historical browser-reported totals. From this point onward, the
--- profile aggregate is derived exclusively from protected server inventory.
+-- Initialize the separate verified aggregates without overwriting the legacy
+-- reported leaderboard fields. Full POWER cutover waits until pack openings and
+-- every other card-acquisition path are server-owned.
 update public.upo_online_profiles p
-set total_power = coalesce((
+set verified_total_power = coalesce((
       select sum(c.power) from public.upo_online_cards c where c.user_id = p.user_id
     ), 0)::integer,
-    card_count = coalesce((
+    verified_card_count = coalesce((
       select count(*) from public.upo_online_cards c where c.user_id = p.user_id
     ), 0)::integer,
-    updated_at = now();
+    verified_inventory_updated_at = now();
 
 commit;
