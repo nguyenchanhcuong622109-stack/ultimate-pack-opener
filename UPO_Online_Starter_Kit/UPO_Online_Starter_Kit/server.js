@@ -1201,13 +1201,14 @@ const server = http.createServer(async (req, res) => {
             body: rows
           });
         }
-        const totals = await supabaseRestRequest('upo_online_cards', {
-          select: 'power',
+        const profileRows = await supabaseRestRequest('upo_online_profiles', {
+          select: 'card_count,total_power',
           user_id: 'eq.' + user.id,
-          limit: '10000'
+          limit: '1'
         });
-        const totalPower = (totals || []).reduce((sum, item) => sum + Math.max(0, Number(item.power) || 0), 0);
-        return json(res, 200, { ok: true, imported_receipts: rows.length, card_count: (totals || []).length, total_power: totalPower,
+        const verified = (profileRows || [])[0] || { card_count: 0, total_power: 0 };
+        return json(res, 200, { ok: true, imported_receipts: rows.length,
+          card_count: Number(verified.card_count) || 0, total_power: Number(verified.total_power) || 0,
           note: 'Chỉ gồm thẻ quà/redeem có biên nhận server; pack mở offline chưa được tính.' });
       }
 
@@ -1242,22 +1243,15 @@ const server = http.createServer(async (req, res) => {
         const avatar = cleanText(body.avatar, 8, '👑');
         const frame = ['classic', 'gold', 'aurora', 'dongson'].includes(body.frame) ? body.frame : 'classic';
         const equippedTitle = cleanText(body.equipped_title, 40, 'TÂN BINH');
-        // POWER/card_count are calculated from protected server inventory; ignore client snapshots.
-        const ownedCards = await supabaseRestRequest('upo_online_cards', {
-          select: 'power',
-          user_id: 'eq.' + user.id,
-          limit: '10000'
-        });
-        const totalPower = (ownedCards || []).reduce((sum, card) => sum + Math.max(0, Number(card.power) || 0), 0);
-        const cardCount = (ownedCards || []).length;
+        // POWER/card_count are maintained only by the protected inventory trigger.
+        // Never accept browser-supplied totals or overwrite server-calculated aggregates here.
         const isPublic = body.is_public === true;
         const saved = await supabaseRestRequest('upo_online_profiles', { on_conflict: 'user_id' }, {
           method: 'POST',
           prefer: 'resolution=merge-duplicates,return=representation',
           body: {
             user_id: user.id, display_name: displayName, avatar, frame,
-            equipped_title: equippedTitle, total_power: totalPower,
-            card_count: cardCount, is_public: isPublic, updated_at: new Date().toISOString()
+            equipped_title: equippedTitle, is_public: isPublic, updated_at: new Date().toISOString()
           }
         });
         return json(res, 200, { ok: true, profile: (saved || [])[0] || null });
