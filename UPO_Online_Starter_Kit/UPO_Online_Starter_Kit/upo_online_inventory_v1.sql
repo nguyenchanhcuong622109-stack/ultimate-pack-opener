@@ -1,8 +1,8 @@
 -- UPO Online Authoritative Inventory V1
 -- Additive foundation for server-verified card ownership and POWER.
 -- Does not modify local saves, Admin tables, wallets, reward receipts, or existing gameplay.
--- IMPORTANT: this migration creates the protected inventory store only. Do not mark POWER
--- authoritative until pack/reward/evolution flows write to this table from trusted server code.
+-- IMPORTANT: reward-receipt cards can be imported by trusted server code. Do not mark the
+-- full collection POWER authoritative until normal pack opening and evolution are server-owned.
 
 begin;
 
