@@ -917,9 +917,19 @@ const server = http.createServer(async (req, res) => {
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8 || password.length > 256) {
       return json(res, 400, { error: 'Email chưa hợp lệ hoặc mật khẩu chưa đủ 8 ký tự.' });
     }
+    let signupRedirect;
+    try {
+      const publicUrl = new URL(PUBLIC_APP_URL);
+      if (publicUrl.protocol !== 'https:' || publicUrl.username || publicUrl.password) throw new Error('Invalid public URL');
+      signupRedirect = new URL('/', publicUrl.origin).toString();
+    } catch {
+      return json(res, 503, { error: 'Máy chủ chưa đặt PUBLIC_APP_URL hợp lệ cho liên kết xác nhận tài khoản.' });
+    }
+    const signupEndpoint = new URL('/auth/v1/signup', SUPABASE_URL);
+    signupEndpoint.searchParams.set('redirect_to', signupRedirect);
     let response;
     try {
-      response = await fetch(new URL('/auth/v1/signup', SUPABASE_URL), {
+      response = await fetch(signupEndpoint, {
         method: 'POST',
         headers: { apikey: SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
