@@ -26,3 +26,37 @@ create index if not exists upo_custom_cards_active_idx
 alter table public.upo_custom_cards enable row level security;
 revoke all on table public.upo_custom_cards from anon, authenticated;
 grant select, insert, update, delete on table public.upo_custom_cards to service_role;
+
+-- Update already-owned instances in one database statement when Admin chooses that policy.
+-- Existing instance IDs, variants, stars, and other per-instance fields are preserved.
+create or replace function public.upo_update_custom_card_instances(
+  p_card_id text,
+  p_card_data jsonb,
+  p_rarity text,
+  p_power integer
+) returns integer
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  affected integer;
+begin
+  if p_card_id is null or p_card_data is null or
+     p_rarity not in ('Common','Uncommon','Rare','Epic','Legendary','Mythic','Divine','Secret','Celestival','Transcendent','Limited') or
+     p_power < 0 or p_power > 600 then
+    raise exception 'Invalid custom card update';
+  end if;
+  update public.upo_online_cards
+     set rarity = p_rarity,
+         power = p_power,
+         base_power = p_power,
+         card_data = coalesce(card_data, '{}'::jsonb) || p_card_data,
+         updated_at = now()
+   where card_id = p_card_id;
+  get diagnostics affected = row_count;
+  return affected;
+end;
+$$;
+revoke all on function public.upo_update_custom_card_instances(text,jsonb,text,integer) from public, anon, authenticated;
+grant execute on function public.upo_update_custom_card_instances(text,jsonb,text,integer) to service_role;
