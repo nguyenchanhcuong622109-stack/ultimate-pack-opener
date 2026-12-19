@@ -1465,7 +1465,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && url.pathname === '/api/admin/custom-cards') {
     return adminJson(req, res, async () => {
       const items = await supabaseRestRequest('upo_custom_cards', {
-        select: 'id,card_id,environment,name,emoji,rarity,power,description,pack_keys,include_in_catalog,include_in_pack,is_published,revision,created_at,updated_at',
+        select: 'id,card_id,environment,name,emoji,rarity,power,drop_weight,description,pack_keys,include_in_catalog,include_in_pack,is_published,revision,created_at,updated_at',
         environment: 'eq.' + UPO_ENVIRONMENT, order: 'created_at.desc', limit: '500'
       });
       return json(res, 200, { ok: true, items: items || [] });
@@ -1486,13 +1486,14 @@ const server = http.createServer(async (req, res) => {
       const emoji = cleanText(body.emoji, 12);
       const rarity = cleanText(body.rarity, 24);
       const power = Number(body.power);
+      const dropWeight = Number(body.drop_weight ?? 1);
       const description = cleanText(body.description, 500, '');
       const packKeys = Array.isArray(body.pack_keys)
         ? [...new Set(body.pack_keys.map(key => String(key)).filter(key => ['pokemon','football','meme','basketball','anime_heroes','supercar'].includes(key)))]
         : [];
       const includeInPack = body.include_in_pack === true;
       if (!name || !emoji || !['Common','Uncommon','Rare','Epic','Legendary','Mythic','Divine','Secret','Celestival','Transcendent','Limited'].includes(rarity) ||
-          !Number.isSafeInteger(power) || power < 0 || power > 600 || (includeInPack && !packKeys.length)) {
+          !Number.isSafeInteger(power) || power < 0 || power > 600 || !Number.isFinite(dropWeight) || dropWeight < 0.01 || dropWeight > 1000 || (includeInPack && !packKeys.length)) {
         throw Object.assign(new Error('Thông tin thẻ không hợp lệ. POWER phải từ 0 đến 600; thẻ vào pack cần chọn ít nhất một pack.'), { status: 400 });
       }
       const cardId = 'UPO-CUSTOM-' + crypto.randomUUID().replace(/-/g, '').slice(0, 20).toUpperCase();
@@ -1500,14 +1501,14 @@ const server = http.createServer(async (req, res) => {
         method: 'POST', prefer: 'return=representation',
         body: {
           card_id: cardId, environment: UPO_ENVIRONMENT, name, emoji, rarity, power, description,
-          pack_keys: packKeys, include_in_catalog: body.include_in_catalog !== false,
+          pack_keys: packKeys, drop_weight: dropWeight, include_in_catalog: body.include_in_catalog !== false,
           include_in_pack: includeInPack, is_published: body.is_published === true,
           created_by: user.id, updated_by: user.id
         }
       });
       const item = Array.isArray(rows) ? rows[0] : rows;
       await adminAudit(user.id, 'custom_card.create', 'custom_card', item && item.id, {
-        card_id: cardId, name, rarity, power, pack_keys: packKeys, published: body.is_published === true
+        card_id: cardId, name, rarity, power, drop_weight: dropWeight, pack_keys: packKeys, published: body.is_published === true
       });
       return json(res, 201, { ok: true, item });
     });
@@ -1526,13 +1527,14 @@ const server = http.createServer(async (req, res) => {
       const emoji = cleanText(body.emoji, 12);
       const rarity = cleanText(body.rarity, 24);
       const power = Number(body.power);
+      const dropWeight = Number(body.drop_weight ?? 1);
       const description = cleanText(body.description, 500, '');
       const packKeys = Array.isArray(body.pack_keys)
         ? [...new Set(body.pack_keys.map(key => String(key)).filter(key => ['pokemon','football','meme','basketball','anime_heroes','supercar'].includes(key)))]
         : [];
       const includeInPack = body.include_in_pack === true;
       if (!name || !emoji || !['Common','Uncommon','Rare','Epic','Legendary','Mythic','Divine','Secret','Celestival','Transcendent','Limited'].includes(rarity) ||
-          !Number.isSafeInteger(power) || power < 0 || power > 600 || (includeInPack && !packKeys.length)) {
+          !Number.isSafeInteger(power) || power < 0 || power > 600 || !Number.isFinite(dropWeight) || dropWeight < 0.01 || dropWeight > 1000 || (includeInPack && !packKeys.length)) {
         throw Object.assign(new Error('Thông tin thẻ không hợp lệ. POWER phải từ 0 đến 600; thẻ vào pack cần chọn ít nhất một pack.'), { status: 400 });
       }
       const updatedRows = await supabaseRestRequest('upo_custom_cards', {
@@ -1540,7 +1542,7 @@ const server = http.createServer(async (req, res) => {
       }, {
         method: 'PATCH', prefer: 'return=representation',
         body: {
-          name, emoji, rarity, power, description, pack_keys: packKeys,
+          name, emoji, rarity, power, drop_weight: dropWeight, description, pack_keys: packKeys,
           include_in_catalog: body.include_in_catalog !== false,
           include_in_pack: includeInPack, is_published: body.is_published === true,
           revision: Number(current.revision || 1) + 1, updated_by: user.id, updated_at: new Date().toISOString()
@@ -1560,7 +1562,7 @@ const server = http.createServer(async (req, res) => {
         updatedOwned = Number(result) || 0;
       }
       await adminAudit(user.id, 'custom_card.update', 'custom_card', item.id, {
-        card_id: item.card_id, revision: item.revision, update_owned: body.update_owned === true,
+        card_id: item.card_id, revision: item.revision, drop_weight: item.drop_weight, update_owned: body.update_owned === true,
         updated_owned_instances: updatedOwned
       });
       return json(res, 200, { ok: true, item, updated_owned_instances: updatedOwned });
@@ -1810,7 +1812,7 @@ const server = http.createServer(async (req, res) => {
             const pityMythic = Math.max(0, Math.min(99, Number(state.pity_mythic) || 0));
             const economy = await loadEconomySettings();
             const customCards = await supabaseRestRequest('upo_custom_cards', {
-              select: 'card_id,name,emoji,rarity,power,description,pack_keys,include_in_pack,is_published',
+              select: 'card_id,name,emoji,rarity,power,drop_weight,description,pack_keys,include_in_pack,is_published',
               environment: 'eq.' + UPO_ENVIRONMENT, is_published: 'eq.true',
               include_in_pack: 'eq.true', limit: '1000'
             });
