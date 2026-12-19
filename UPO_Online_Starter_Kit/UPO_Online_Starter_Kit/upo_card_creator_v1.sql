@@ -28,7 +28,7 @@ revoke all on table public.upo_custom_cards from anon, authenticated;
 grant select, insert, update, delete on table public.upo_custom_cards to service_role;
 
 -- Update already-owned instances in one database statement when Admin chooses that policy.
--- Existing instance IDs, variants, stars, and other per-instance fields are preserved.
+-- Existing instance IDs, pack identity, variants, stars, and other per-instance fields are preserved.
 create or replace function public.upo_update_custom_card_instances(
   p_card_id text,
   p_card_data jsonb,
@@ -40,21 +40,41 @@ security invoker
 set search_path = ''
 as $$
 declare
-  affected integer;
+  affected integer := 0;
+  affected_users uuid[];
 begin
   if p_card_id is null or p_card_data is null or
      p_rarity not in ('Common','Uncommon','Rare','Epic','Legendary','Mythic','Divine','Secret','Celestival','Transcendent','Limited') or
      p_power < 0 or p_power > 600 then
     raise exception 'Invalid custom card update';
   end if;
-  update public.upo_online_cards
-     set rarity = p_rarity,
-         power = p_power,
-         base_power = p_power,
-         card_data = coalesce(card_data, '{}'::jsonb) || p_card_data,
-         updated_at = now()
-   where card_id = p_card_id;
-  get diagnostics affected = row_count;
+  with updated as (
+    update public.upo_online_cards
+       set rarity = p_rarity,
+           power = p_power,
+           base_power = p_power,
+           card_data = coalesce(card_data, '{}'::jsonb) || p_card_data,
+           updated_at = now()
+     where card_id = p_card_id
+     returning user_id
+  )
+  select count(*), coalesce(array_agg(distinct user_id), '{}'::uuid[])
+    into affected, affected_users
+    from updated;
+  if cardinality(affected_users) > 0 then
+    update public.upo_online_profiles profile
+       set verified_card_count = totals.card_count,
+           verified_total_power = totals.total_power,
+           verified_inventory_updated_at = now(),
+           updated_at = now()
+      from (
+        select user_id, count(*)::integer as card_count, coalesce(sum(power),0)::integer as total_power
+          from public.upo_online_cards
+         where user_id = any(affected_users)
+         group by user_id
+      ) totals
+     where profile.user_id = totals.user_id;
+  end if;
   return affected;
 end;
 $$;
