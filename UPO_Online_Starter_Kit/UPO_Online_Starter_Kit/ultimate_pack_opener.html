@@ -1002,10 +1002,10 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
 
 <section class="panel section player-services-panel" id="playerServicesPanel" aria-label="Trung tâm quà tặng, mã quà và cửa hàng xu">
   <div class="collectionhead"><h2>🎁 PLAYER SERVICES · TRUNG TÂM TIỆN ÍCH</h2><span class="achievement">GIFT CENTER · REDEEM · COIN SHOP</span></div>
-  <p class="tiny player-services-intro">Quà sự kiện cũ vẫn được giữ lại. Quà server và Redeem Code do Admin phát hành sẽ tải qua tài khoản UPO, theo thời gian kích hoạt và hết hạn.</p>
+  <p class="tiny player-services-intro">Tin tức và quà nhà phát hành công khai cho tất cả mọi người. Nhận quà không cần email/mật khẩu; Redeem Code và ví Online vẫn gắn với hồ sơ UPO.</p>
   <section class="player-account-panel" id="playerAccountPanel">
    <div class="collectionhead"><h3>🔐 UPO ACCOUNT · KẾT NỐI TÀI KHOẢN</h3><span class="achievement" id="playerAuthBadge">CHƯA ĐĂNG NHẬP</span></div>
-   <p class="tiny">Đăng nhập để nhận quà và Redeem Code do chủ server phát hành. Tiến trình local hiện tại vẫn được giữ nguyên.</p>
+   <p class="tiny">Bạn có thể xem tin tức và quà công khai không cần tài khoản. Khi nhận quà, UPO tự tạo hồ sơ khách tạm thời; không cần email hoặc mật khẩu.</p>
    <div id="playerLoginFields" class="player-auth-fields">
     <input id="playerAccountEmail" type="email" maxlength="254" autocomplete="username" placeholder="Email tài khoản UPO">
     <input id="playerAccountPassword" type="password" maxlength="256" autocomplete="current-password" placeholder="Mật khẩu">
@@ -1035,13 +1035,18 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
     <div class="collectionhead"><h3>🎁 GIFT CENTER</h3><span class="achievement">QUÀ SỰ KIỆN</span></div>
     <div class="player-service-stack">
      <section class="player-service-subpanel">
+      <div class="player-service-subtitle">📰 TIN TỨC NHÀ PHÁT HÀNH · CÔNG KHAI</div>
+      <p class="tiny">Mọi người đều có thể xem thông báo mới, không cần đăng nhập.</p>
+      <div id="publisherNewsList" class="teacher-gift-list"><div class="tiny">Đang tải tin tức...</div></div>
+     </section>
+     <section class="player-service-subpanel">
       <div class="player-service-subtitle">🌐 SERVER GIFTS · QUÀ TỪ NHÀ PHÁT HÀNH</div>
-      <p class="tiny">Quà do Admin tạo sẽ xuất hiện tại đây. Mỗi tài khoản chỉ nhận mỗi gói một lần.</p>
+      <p class="tiny">Quà do nhà phát hành công bố. Khách chưa có tài khoản vẫn có thể nhận; mỗi hồ sơ chỉ nhận mỗi gói một lần.</p>
       <div id="serverGiftList" class="teacher-gift-list"><div class="tiny">Đăng nhập tài khoản UPO để tải quà server.</div></div>
      </section>
      <section class="player-service-subpanel">
       <div class="player-service-subtitle">📅 SERVER EVENTS · SỰ KIỆN UPO</div>
-      <p class="tiny">Sự kiện do Admin phát hành sẽ hiển thị theo lịch máy chủ. Phần thưởng chỉ nhận một lần trên mỗi tài khoản.</p>
+      <p class="tiny">Sự kiện đã phát hành hiển thị theo lịch máy chủ. Khách cũng có thể xem và nhận quà không cần đăng ký.</p>
       <div id="serverEventList" class="teacher-gift-list"><div class="tiny">Đăng nhập tài khoản UPO để xem sự kiện.</div></div>
      </section>
 
@@ -1669,7 +1674,11 @@ let playerSession=null;
 let playerPasswordRecoveryToken='';
 function readPlayerSession(){
  if(playerSession?.access_token)return playerSession;
- try{const raw=sessionStorage.getItem(PLAYER_SESSION_KEY);const parsed=raw?JSON.parse(raw):null;if(parsed&&parsed.access_token){playerSession=parsed;return parsed;}}catch{}
+ try{
+  const raw=sessionStorage.getItem(PLAYER_SESSION_KEY)||localStorage.getItem(PLAYER_SESSION_KEY);
+  const parsed=raw?JSON.parse(raw):null;
+  if(parsed&&parsed.access_token){playerSession=parsed;return parsed;}
+ }catch{}
  return null;
 }
 function notifyPlayerSessionChanged(){
@@ -1677,12 +1686,16 @@ function notifyPlayerSessionChanged(){
 }
 function writePlayerSession(value){
  playerSession=value;
- try{sessionStorage.setItem(PLAYER_SESSION_KEY,JSON.stringify(value));}catch{}
+ try{
+  sessionStorage.removeItem(PLAYER_SESSION_KEY);localStorage.removeItem(PLAYER_SESSION_KEY);
+  const guest=!!(value?.is_guest||value?.user?.is_anonymous);
+  (guest?localStorage:sessionStorage).setItem(PLAYER_SESSION_KEY,JSON.stringify({...value,is_guest:guest}));
+ }catch{}
  notifyPlayerSessionChanged();
 }
 function clearPlayerSession(){
  playerSession=null;
- try{sessionStorage.removeItem(PLAYER_SESSION_KEY);}catch{}
+ try{sessionStorage.removeItem(PLAYER_SESSION_KEY);localStorage.removeItem(PLAYER_SESSION_KEY);}catch{}
  notifyPlayerSessionChanged();
 }
 async function playerApiRequest(path,options={},retried=false){
@@ -1705,14 +1718,39 @@ async function playerApiRequest(path,options={},retried=false){
  if(!response.ok)throw new Error(data.error||'Yêu cầu tới UPO Server thất bại.');
  return data;
 }
+async function ensureGuestPlayerSession(){
+ const current=readPlayerSession();
+ if(current?.access_token)return current;
+ const configResponse=await fetch('/api/supabase/public-config',{cache:'no-store'});
+ const config=await configResponse.json().catch(()=>({}));
+ if(!configResponse.ok||!config.supabase_url||!config.publishable_key)throw new Error(config.error||'Máy chủ chưa sẵn sàng mở phiên khách.');
+ let response;
+ try{
+  response=await fetch(config.supabase_url.replace(/\/+$/,'')+'/auth/v1/signup',{
+   method:'POST',headers:{apikey:config.publishable_key,'Content-Type':'application/json'},
+   body:JSON.stringify({data:{upo_guest:true}}),cache:'no-store'
+  });
+ }catch{throw new Error('Không thể kết nối để tạo phiên khách. Hãy thử lại.');}
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok||!data.access_token){
+  const raw=String(data.msg||data.message||data.error_description||'');
+  if(/anonymous.*(disabled|not enabled)|anonymous sign.?ins.*disabled/i.test(raw))throw new Error('Chế độ khách chưa được bật trong Supabase Auth. Nhà phát hành cần bật Anonymous Sign-ins.');
+  if(response.status===429)throw new Error('Supabase đang giới hạn tạo phiên khách. Hãy thử lại sau.');
+  throw new Error(raw||'Không thể tạo phiên khách UPO.');
+ }
+ const session={access_token:data.access_token,refresh_token:data.refresh_token||'',expires_in:data.expires_in||null,token_type:data.token_type||'bearer',user:data.user||null,is_guest:true};
+ writePlayerSession(session);renderPlayerAccount();return session;
+}
 function renderPlayerAccount(){
  const session=readPlayerSession(),logged=!!session?.access_token,recovering=!!playerPasswordRecoveryToken;
+ const guest=!!(session?.is_guest||session?.user?.is_anonymous);
  const badge=$('playerAuthBadge'),fields=$('playerLoginFields'),controls=$('playerAccountControls'),email=$('playerAccountEmailLabel');
- if(badge)badge.textContent=recovering?'KHÔI PHỤC MẬT KHẨU':(logged?'ĐÃ KẾT NỐI':'CHƯA ĐĂNG NHẬP');
- if(fields)fields.hidden=logged||recovering;
+ if(badge)badge.textContent=recovering?'KHÔI PHỤC MẬT KHẨU':(guest?'KHÁCH TẠM THỜI':(logged?'ĐÃ KẾT NỐI':'CHƯA ĐĂNG NHẬP'));
+ if(fields)fields.hidden=(logged&&!guest)||recovering;
  const recoveryPanel=$('playerPasswordRecoveryPanel');if(recoveryPanel)recoveryPanel.hidden=!recovering;
  if(controls)controls.hidden=!logged||recovering;
- if(email)email.textContent=session?.user?.email||'Tài khoản UPO đã đăng nhập';
+ if(email)email.textContent=guest?'Khách không cần email · dữ liệu khách lưu trên trình duyệt này':(session?.user?.email||'Tài khoản UPO đã đăng nhập');
+ const logout=$('playerLogoutButton');if(logout)logout.textContent=guest?'KẾT THÚC PHIÊN KHÁCH':'ĐĂNG XUẤT';
 }
 function playerRewardText(rewards){
  const r=rewards||{},parts=[];
@@ -1752,86 +1790,93 @@ async function syncServerPlayerRewards(showNotice=true){
  }
  return {added,coins,diamonds,tickets,cards};
 }
+async function loadPublisherNews(){
+ const host=$('publisherNewsList');if(!host)return;host.replaceChildren();
+ try{
+  const response=await fetch('/api/announcements',{cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'Không tải được tin tức.');
+  const items=Array.isArray(data.items)?data.items:[];
+  if(!items.length){const empty=document.createElement('p');empty.className='tiny';empty.textContent='Chưa có thông báo mới từ nhà phát hành.';host.appendChild(empty);return;}
+  items.forEach(item=>{
+   const row=document.createElement('div');row.className='server-gift-row';const content=document.createElement('div');
+   const title=document.createElement('b');title.textContent='📢 '+String(item.title||'Thông báo UPO');content.appendChild(title);
+   const body=document.createElement('small');body.textContent=String(item.body||'');content.appendChild(body);
+   const schedule=document.createElement('small');schedule.textContent='Đăng tải · '+eventTimeLabel(item.starts_at);content.appendChild(schedule);
+   row.appendChild(content);host.appendChild(row);
+  });
+ }catch(error){const note=document.createElement('p');note.className='tiny';note.textContent=error.message;host.appendChild(note);}
+}
 function renderServerGiftList(items){
- const host=$('serverGiftList');if(!host)return;
- host.replaceChildren();
- if(!readPlayerSession()){
-  const note=document.createElement('p');note.className='tiny';note.textContent='Đăng nhập tài khoản UPO để xem và nhận quà từ Admin.';host.appendChild(note);return;
- }
- if(!Array.isArray(items)||!items.length){
-  const empty=document.createElement('p');empty.className='tiny';empty.textContent='Hiện chưa có gói quà server nào đang mở.';host.appendChild(empty);return;
- }
+ const host=$('serverGiftList');if(!host)return;host.replaceChildren();
+ if(!Array.isArray(items)||!items.length){const empty=document.createElement('p');empty.className='tiny';empty.textContent='Hiện chưa có gói quà server nào đang mở.';host.appendChild(empty);return;}
+ const guest=!readPlayerSession();
  items.forEach(item=>{
-  const row=document.createElement('div');row.className='server-gift-row';
-  const content=document.createElement('div');
+  const row=document.createElement('div');row.className='server-gift-row';const content=document.createElement('div');
   const title=document.createElement('b');title.textContent='🎁 '+String(item.title||'Quà UPO');content.appendChild(title);
   const reward=document.createElement('small');reward.textContent=playerRewardText(item.rewards);content.appendChild(reward);
   if(item.message){const message=document.createElement('small');message.textContent=String(item.message);content.appendChild(message);}
-  const button=document.createElement('button');button.type='button';button.textContent=item.claimed?'✅ ĐÃ NHẬN':'NHẬN QUÀ';button.disabled=!!item.claimed;
-  button.addEventListener('click',()=>claimServerGift(item.id,button));
-  row.append(content,button);host.appendChild(row);
+  const button=document.createElement('button');button.type='button';button.textContent=item.claimed?'✅ ĐÃ NHẬN':(guest?'NHẬN QUÀ KHÔNG CẦN TÀI KHOẢN':'NHẬN QUÀ');button.disabled=!!item.claimed;
+  button.addEventListener('click',()=>claimServerGift(item.id,button));row.append(content,button);host.appendChild(row);
  });
 }
 function eventTimeLabel(value){return value?new Date(value).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}):'—';}
 function renderServerEventList(items){
  const host=$('serverEventList');if(!host)return;host.replaceChildren();
- if(!readPlayerSession()){const note=document.createElement('p');note.className='tiny';note.textContent='Đăng nhập tài khoản UPO để xem và nhận thưởng sự kiện.';host.appendChild(note);return;}
  if(!Array.isArray(items)||!items.length){const empty=document.createElement('p');empty.className='tiny';empty.textContent='Hiện chưa có sự kiện server được phát hành.';host.appendChild(empty);return;}
- const now=Date.now();
+ const now=Date.now(),guest=!readPlayerSession();
  items.forEach(item=>{
   const start=new Date(item.starts_at).getTime(),end=new Date(item.ends_at).getTime();
-  const upcoming=now<start,ended=now>=end,active=!upcoming&&!ended;
-  const row=document.createElement('div');row.className='server-gift-row';
-  const content=document.createElement('div');
+  const upcoming=now<start,ended=now>=end,active=!upcoming&&!ended,canClaim=item.can_claim!==false;
+  const row=document.createElement('div');row.className='server-gift-row';const content=document.createElement('div');
   const title=document.createElement('b');title.textContent=(item.banner_emoji||'🎉')+' '+String(item.title||'Sự kiện UPO');content.appendChild(title);
   const schedule=document.createElement('small');schedule.textContent=(upcoming?'Sắp diễn ra':ended?'Đã kết thúc':'ĐANG DIỄN RA')+' · '+eventTimeLabel(item.starts_at)+' → '+eventTimeLabel(item.ends_at);content.appendChild(schedule);
-  const reward=document.createElement('small');reward.textContent=playerRewardText(item.rewards);content.appendChild(reward);
+  if(canClaim){const reward=document.createElement('small');reward.textContent=playerRewardText(item.rewards);content.appendChild(reward);}
+  else{const info=document.createElement('small');info.textContent='Sự kiện thông tin · không có phần thưởng nhận trực tiếp';content.appendChild(info);}
   if(item.body){const description=document.createElement('small');description.textContent=String(item.body);content.appendChild(description);}
   const button=document.createElement('button');button.type='button';
-  button.textContent=item.claimed?'✅ ĐÃ NHẬN':upcoming?'CHƯA MỞ':ended?'ĐÃ KẾT THÚC':'NHẬN THƯỞNG';
-  button.disabled=!!item.claimed||!active;
-  button.addEventListener('click',()=>claimServerEvent(item.id,button));
+  button.textContent=!canClaim?'SỰ KIỆN THÔNG TIN':item.claimed?'✅ ĐÃ NHẬN':upcoming?'CHƯA MỞ':ended?'ĐÃ KẾT THÚC':(guest?'NHẬN QUÀ KHÔNG CẦN TÀI KHOẢN':'NHẬN THƯỞNG');
+  button.disabled=!canClaim||!!item.claimed||!active;button.addEventListener('click',()=>claimServerEvent(item.id,button));
   row.append(content,button);host.appendChild(row);
  });
 }
 async function loadServerEvents(){
  const host=$('serverEventList');if(!host)return;
- if(!readPlayerSession()){renderServerEventList([]);return;}
- try{const data=await playerApiRequest('/api/player/events');renderServerEventList(data.items||[]);}
- catch(error){host.replaceChildren();const note=document.createElement('p');note.className='tiny';note.textContent=error.message;host.appendChild(note);}
+ try{
+  const session=readPlayerSession(),headers=session?.access_token?{Authorization:'Bearer '+session.access_token}:{};
+  const response=await fetch('/api/player/events',{headers,cache:'no-store'}),data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'Không thể tải sự kiện UPO.');
+  renderServerEventList(data.items||[]);
+ }catch(error){host.replaceChildren();const note=document.createElement('p');note.className='tiny';note.textContent=error.message;host.appendChild(note);}
 }
 async function claimServerEvent(eventId,button){
  if(button)button.disabled=true;
  try{
+  await ensureGuestPlayerSession();
   const data=await playerApiRequest('/api/player/events/claim',{method:'POST',body:{event_id:eventId}});
   await syncServerPlayerRewards(false);
   const status=$('playerAccountStatus');if(status)status.textContent='🎉 Đã nhận thưởng sự kiện: '+playerRewardText(data.claim);
-  toast('🎉 Nhận thưởng sự kiện thành công!');
-  await loadServerEvents();
- }catch(error){
-  const status=$('playerAccountStatus');if(status)status.textContent='❌ '+error.message;
-  if(button)button.disabled=false;
- }
+  toast('🎉 Nhận thưởng sự kiện thành công!');await loadServerEvents();
+ }catch(error){const status=$('playerAccountStatus');if(status)status.textContent='❌ '+error.message;if(button)button.disabled=false;}
 }
 async function loadServerGifts(){
- const host=$('serverGiftList');if(!host)return;
- loadServerEvents();
- if(!readPlayerSession()){renderServerGiftList([]);return;}
- try{const data=await playerApiRequest('/api/player/gifts');renderServerGiftList(data.items||[]);}
- catch(error){host.replaceChildren();const note=document.createElement('p');note.className='tiny';note.textContent=error.message;host.appendChild(note);}
+ const host=$('serverGiftList');if(!host)return;loadServerEvents();
+ try{
+  const session=readPlayerSession(),headers=session?.access_token?{Authorization:'Bearer '+session.access_token}:{};
+  const response=await fetch('/api/player/gifts',{headers,cache:'no-store'}),data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'Không thể tải Gift Center từ server.');
+  renderServerGiftList(data.items||[]);
+ }catch(error){host.replaceChildren();const note=document.createElement('p');note.className='tiny';note.textContent=error.message;host.appendChild(note);}
 }
 async function claimServerGift(giftId,button){
  if(button)button.disabled=true;
  try{
+  await ensureGuestPlayerSession();
   const data=await playerApiRequest('/api/player/gifts/claim',{method:'POST',body:{gift_id:giftId}});
   await syncServerPlayerRewards(false);
   const status=$('playerAccountStatus');if(status)status.textContent='🎁 Đã nhận quà server: '+playerRewardText(data.claim);
-  toast('🎁 Đã nhận quà từ nhà phát hành!');
-  await loadServerGifts();
- }catch(error){
-  const status=$('playerAccountStatus');if(status)status.textContent='❌ '+error.message;
-  if(button)button.disabled=false;
- }
+  toast('🎁 Đã nhận quà từ nhà phát hành!');await loadServerGifts();
+ }catch(error){const status=$('playerAccountStatus');if(status)status.textContent='❌ '+error.message;if(button)button.disabled=false;}
 }
 async function redeemUnifiedCode(){
  const input=$('cultureCodeInput'),status=$('cultureCodeStatus');
@@ -1955,10 +2000,12 @@ async function playerSignup(){
  finally{$('playerSignupButton').disabled=false;}
 }
 async function playerLogout(){
- const session=readPlayerSession();
+ const session=readPlayerSession(),wasGuest=!!(session?.is_guest||session?.user?.is_anonymous);
  try{if(session?.access_token)await fetch('/api/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+session.access_token},cache:'no-store'});}catch{}
- clearPlayerSession();renderPlayerAccount();renderServerGiftList([]);
- $('playerAccountStatus').textContent='Đã đăng xuất. Tiến trình local của bạn vẫn được giữ nguyên.';
+ clearPlayerSession();renderPlayerAccount();await loadServerGifts();
+ $('playerAccountStatus').textContent=wasGuest
+  ?'Đã kết thúc phiên khách. Phần thưởng đã đồng bộ vào save trên trình duyệt này; hồ sơ Online khách không thể khôi phục nếu xóa dữ liệu trình duyệt.'
+  :'Đã đăng xuất. Tiến trình local của bạn vẫn được giữ nguyên.';
 }
 let playerSyncInterval=null;
 function setupPlayerAccount(){
@@ -1978,6 +2025,7 @@ function setupPlayerAccount(){
 }
 async function restorePlayerAccountSession(){
  const session=readPlayerSession();renderPlayerAccount();
+ await Promise.all([loadPublisherNews(),loadServerGifts()]);
  if(!session)return;
  try{await playerApiRequest('/api/auth/me');}
  catch(error){
