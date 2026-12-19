@@ -6,10 +6,30 @@ begin;
 
 -- Existing Card Creator table is retained. Its previous minimum Card ID length was 8;
 -- allow the current UPO-compatible format CUS-001 (7 chars), still validated by the server.
+do $
+declare
+  v_constraint record;
+begin
+  -- The existing project used a minimum Card ID length of 8. Remove only
+  -- the length check on card_id, retaining unrelated Card Creator constraints.
+  for v_constraint in
+    select conname
+    from pg_constraint
+    where conrelid = 'public.upo_custom_cards'::regclass
+      and contype = 'c'
+      and pg_get_constraintdef(oid) ilike '%card_id%'
+      and (
+        pg_get_constraintdef(oid) ilike '%char_length%'
+        or pg_get_constraintdef(oid) ilike '%length%'
+      )
+  loop
+    execute format('alter table public.upo_custom_cards drop constraint %I', v_constraint.conname);
+  end loop;
+end;
+$;
+
 alter table public.upo_custom_cards
-  drop constraint if exists upo_custom_cards_card_id_check;
-alter table public.upo_custom_cards
-  add constraint upo_custom_cards_card_id_check
+  add constraint upo_custom_cards_card_id_v1_check
   check (char_length(card_id) between 7 and 100);
 
 alter table public.upo_custom_cards
