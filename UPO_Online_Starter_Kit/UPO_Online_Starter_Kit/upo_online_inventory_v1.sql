@@ -1,0 +1,82 @@
+-- UPO Online Authoritative Inventory V1
+-- Additive foundation for server-verified card ownership and POWER.
+-- Does not modify local saves, Admin tables, wallets, reward receipts, or existing gameplay.
+-- IMPORTANT: this migration creates the protected inventory store only. Do not mark POWER
+-- authoritative until pack/reward/evolution flows write to this table from trusted server code.
+
+begin;
+
+create table if not exists public.upo_online_cards (
+  card_instance_id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  card_id text not null check (char_length(card_id) between 1 and 100),
+  pack_key text not null check (char_length(pack_key) between 1 and 40),
+  rarity text not null check (rarity in (
+    'Common','Uncommon','Rare','Epic','Legendary','Mythic',
+    'Divine','Boss','Secret','Celestival','Transcendent','Limited'
+  )),
+  variant text not null default 'Normal'
+    check (variant in ('Normal','Foil','Holographic','Animated')),
+  base_power integer not null check (base_power between 0 and 600),
+  power integer not null check (power between 0 and 600),
+  star_level smallint not null default 1 check (star_level between 1 and 10),
+  obtained_via text not null default 'server'
+    check (obtained_via in ('pack','gift','redeem','event','admin','migration','server')),
+  source_reference text,
+  acquired_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists upo_online_cards_user_idx
+  on public.upo_online_cards (user_id);
+create index if not exists upo_online_cards_user_power_idx
+  on public.upo_online_cards (user_id, power desc);
+create index if not exists upo_online_cards_user_card_idx
+  on public.upo_online_cards (user_id, card_id);
+
+alter table public.upo_online_cards enable row level security;
+revoke all on public.upo_online_cards from anon, authenticated;
+grant select, insert, update, delete on public.upo_online_cards to service_role;
+
+-- Keep the public directory's aggregate fields in sync with the protected inventory.
+-- The function has a fixed search_path and can only be invoked by its table trigger.
+create or replace function public.upo_recalculate_online_profile_power()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  affected_user uuid;
+  calculated_power bigint;
+  calculated_count bigint;
+begin
+  if tg_op = 'DELETE' then
+    affected_user := old.user_id;
+  else
+    affected_user := new.user_id;
+  end if;
+
+  select coalesce(sum(c.power), 0), count(*)
+    into calculated_power, calculated_count
+    from public.upo_online_cards c
+   where c.user_id = affected_user;
+
+  update public.upo_online_profiles
+     set total_power = least(calculated_power, 100000000)::integer,
+         card_count = least(calculated_count, 100000)::integer,
+         updated_at = now()
+   where user_id = affected_user;
+
+  if tg_op = 'DELETE' then return old; else return new; end if;
+end;
+$$;
+
+revoke all on function public.upo_recalculate_online_profile_power() from public, anon, authenticated;
+
+drop trigger if exists upo_online_cards_recalculate_profile on public.upo_online_cards;
+create trigger upo_online_cards_recalculate_profile
+after insert or update or delete on public.upo_online_cards
+for each row execute function public.upo_recalculate_online_profile_power();
+
+commit;
