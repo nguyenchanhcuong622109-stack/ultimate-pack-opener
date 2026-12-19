@@ -1,0 +1,187 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const PACK_KEYS = new Set(['pokemon', 'football', 'meme', 'basketball', 'anime_heroes', 'supercar']);
+const RARITY_ORDER = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Divine', 'Secret', 'Celestival', 'Transcendent', 'Limited'];
+// These are the live UPO 13.1.x game weights. The older JSON metadata has a stale
+// Premium Limited value, so the engine intentionally follows the current game UI constants.
+const STANDARD_WEIGHTS = [
+  ['Common', 35], ['Uncommon', 23], ['Rare', 20], ['Epic', 12], ['Legendary', 6],
+  ['Mythic', 2.5], ['Divine', 0.9], ['Secret', 0.45], ['Celestival', 0.12],
+  ['Transcendent', 0.025], ['Limited', 0.005]
+];
+const PREMIUM_WEIGHTS = [
+  ['Common', 34], ['Uncommon', 24], ['Rare', 18.5], ['Epic', 11.5], ['Legendary', 7],
+  ['Mythic', 3], ['Divine', 1.2], ['Secret', 0.55], ['Celestival', 0.18],
+  ['Transcendent', 0.05], ['Limited', 0.02]
+];
+const VARIANT_WEIGHTS = [
+  ['Normal', 88.5], ['Foil', 7], ['Holographic', 2.5],
+  ['Animated', 0.5], ['Aurora', 1], ['Glitch', 0.5]
+];
+
+function intInRange(value, min, max, label) {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min || n > max) {
+    throw new RangeError(label + ' is outside the allowed range.');
+  }
+  return n;
+}
+
+function weightedPick(entries, randomInt) {
+  const scaled = entries.map(([key, weight]) => [key, Math.round(weight * 1000)]);
+  const total = scaled.reduce((sum, item) => sum + item[1], 0);
+  let cursor = randomInt(0, total);
+  for (const [key, weight] of scaled) {
+    cursor -= weight;
+    if (cursor < 0) return key;
+  }
+  return scaled[scaled.length - 1][0];
+}
+
+function createPackEngine(options = {}) {
+  const databasePath = options.databasePath || path.join(__dirname, 'upo11_card_database.json');
+  const randomInt = options.randomInt || crypto.randomInt;
+  const randomUUID = options.randomUUID || crypto.randomUUID;
+  const database = JSON.parse(fs.readFileSync(databasePath, 'utf8'));
+  if (!database || !Array.isArray(database.cards) || !Array.isArray(database.packs)) {
+    throw new Error('UPO card catalogue is incomplete.');
+  }
+  if (database.cards.length !== Number(database.total_base_cards)) {
+    throw new Error('UPO card catalogue total does not match its metadata.');
+  }
+
+  const packConfig = new Map(database.packs.map((pack) => [pack.key, pack]));
+  const cardsByPack = new Map();
+  for (const packKey of PACK_KEYS) {
+    const config = packConfig.get(packKey);
+    if (!config || !Number.isInteger(Number(config.price_coins)) || Number(config.price_coins) < 1) {
+      throw new Error('Missing or invalid pack configuration: ' + packKey);
+    }
+    const cards = database.cards.filter((card) => card.pack_key === packKey);
+    if (cards.length !== Number(config.card_count) || !cards.length) {
+      throw new Error('Card count mismatch for pack: ' + packKey);
+    }
+    if (cards.some((card) => !/^[A-Z]{3}-[0-9]{3}$/.test(card.card_id || '') || !card.name || !card.emoji || !card.rarity)) {
+      throw new Error('Invalid card metadata in pack: ' + packKey);
+    }
+    cardsByPack.set(packKey, cards);
+  }
+
+  const powerRanges = database.power_ranges || {};
+  for (const rarity of RARITY_ORDER) {
+    const range = powerRanges[rarity];
+    if (!Array.isArray(range) || range.length !== 2 ||
+        !Number.isInteger(Number(range[0])) || !Number.isInteger(Number(range[1])) ||
+        Number(range[0]) < 0 || Number(range[1]) > 600 || Number(range[0]) > Number(range[1])) {
+      throw new Error('Missing or invalid POWER range for rarity: ' + rarity);
+    }
+  }
+
+  function drawOne(packKey, premium, pity) {
+    const weights = premium ? PREMIUM_WEIGHTS : STANDARD_WEIGHTS;
+    let eligible = weights;
+    if (pity.mythic >= 99) {
+      eligible = weights.filter(([rarity]) => RARITY_ORDER.indexOf(rarity) >= RARITY_ORDER.indexOf('Mythic'));
+    } else if (pity.legendary >= 19) {
+      eligible = weights.filter(([rarity]) => RARITY_ORDER.indexOf(rarity) >= RARITY_ORDER.indexOf('Legendary'));
+    }
+    const rarity = weightedPick(eligible, randomInt);
+    let pool;
+    if (rarity === 'Limited') {
+      pool = cardsByPack.get(packKey).filter((card) => card.rarity === 'Limited');
+    } else if (rarity === 'Celestival' || rarity === 'Transcendent') {
+      pool = cardsByPack.get(packKey).filter((card) => card.rarity !== 'Limited');
+    } else {
+      pool = cardsByPack.get(packKey).filter((card) => card.rarity === rarity);
+    }
+    if (!pool.length) pool = cardsByPack.get(packKey).filter((card) => card.rarity === 'Common');
+    if (!pool.length) throw new Error('No eligible cards for pack ' + packKey + ' and rarity ' + rarity + '.');
+
+    const source = pool[randomInt(0, pool.length)];
+    const variant = weightedPick(VARIANT_WEIGHTS, randomInt);
+    const powerRange = powerRanges[rarity];
+    const basePower = randomInt(Number(powerRange[0]), Number(powerRange[1]) + 1);
+    const id = randomUUID();
+    const pack = packConfig.get(packKey);
+    const cleanName = String(source.name);
+    const animationId = source.animation_id || ('UAS-' + packKey.toUpperCase() + '-' + cleanName.toUpperCase().replace(/[^A-Z0-9]+/g, '-'));
+    return {
+      id,
+      cardId: source.card_id,
+      name: cleanName,
+      emoji: source.emoji,
+      rarity,
+      pack: pack.name,
+      packKey,
+      fav: false,
+      favorite: false,
+      power: basePower,
+      basePower,
+      starLevel: 1,
+      evolutionLevel: 1,
+      variant,
+      description: source.description || (cleanName + ' là thẻ sưu tập thuộc ' + pack.name + '.'),
+      visualMotif: source.visual_motif || '',
+      animationId,
+      animationScene: source.animation_scene || (cleanName + ' xuất hiện trong một cảnh riêng của ' + pack.name + '.'),
+      animationDurationMs: Number(source.animation_duration_ms) || 5000
+    };
+  }
+
+  function open(request = {}) {
+    const packKey = String(request.packKey || '');
+    if (!PACK_KEYS.has(packKey)) throw new RangeError('Unknown pack.');
+    const packCount = intInRange(request.packCount, 1, 10, 'Pack count');
+    if (![1, 5, 10].includes(packCount)) throw new RangeError('Only ×1, ×5 and ×10 are available.');
+    const premium = request.premium === true;
+    const usePremiumTicket = request.usePremiumTicket === true;
+    if (usePremiumTicket && (!premium || packCount !== 1)) {
+      throw new RangeError('A Premium Ticket can only be used for one Premium pack.');
+    }
+
+    const pity = {
+      legendary: intInRange(request.pityLegendary ?? 0, 0, 19, 'Legendary pity'),
+      mythic: intInRange(request.pityMythic ?? 0, 0, 99, 'Mythic pity')
+    };
+    const items = [];
+    for (let index = 0; index < packCount * 10; index += 1) {
+      const card = drawOne(packKey, premium, pity);
+      const rarityIndex = RARITY_ORDER.indexOf(card.rarity);
+      pity.legendary = rarityIndex >= RARITY_ORDER.indexOf('Legendary') ? 0 : pity.legendary + 1;
+      pity.mythic = rarityIndex >= RARITY_ORDER.indexOf('Mythic') ? 0 : pity.mythic + 1;
+      items.push(card);
+    }
+
+    const standardPrice = Number(packConfig.get(packKey).price_coins);
+    const multiplier = premium ? 2 : 1;
+    const discount = premium && packCount === 5 ? 0.04 : (premium && packCount === 10 ? 0.08 : 0);
+    const coinsCost = usePremiumTicket ? 0 : Math.floor(standardPrice * multiplier * packCount * (1 - discount));
+    return {
+      packKey,
+      premium,
+      packCount,
+      cardCount: items.length,
+      coinsCost,
+      premiumTicketsCost: usePremiumTicket ? 1 : 0,
+      pityAfter: { legendary: pity.legendary, mythic: pity.mythic },
+      items
+    };
+  }
+
+  return {
+    open,
+    packs: database.packs.map((pack) => ({
+      key: pack.key,
+      name: pack.name,
+      priceCoins: Number(pack.price_coins),
+      cardCount: Number(pack.card_count)
+    })),
+    totalCards: database.cards.length
+  };
+}
+
+module.exports = { createPackEngine };
