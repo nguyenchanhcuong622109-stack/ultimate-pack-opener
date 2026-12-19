@@ -1726,7 +1726,7 @@ async function ensureGuestPlayerSession(){
  if(!configResponse.ok||!config.supabase_url||!config.publishable_key)throw new Error(config.error||'Máy chủ chưa sẵn sàng mở phiên khách.');
  let response;
  try{
-  response=await fetch(config.supabase_url.replace(/\\/+$/,'')+'/auth/v1/signup',{
+  response=await fetch(config.supabase_url.replace(/\/+$/,'')+'/auth/v1/signup',{
    method:'POST',headers:{apikey:config.publishable_key,'Content-Type':'application/json'},
    body:JSON.stringify({data:{upo_guest:true}}),cache:'no-store'
   });
