@@ -141,7 +141,7 @@ create or replace function public.upo_period_key_v1(
 )
 returns text
 language sql
-immutable
+stable
 set search_path = pg_catalog
 as $$
   select case p_cadence
