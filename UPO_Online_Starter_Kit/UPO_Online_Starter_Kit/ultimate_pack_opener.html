@@ -479,6 +479,7 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
 @media(max-width:480px){.exchange-hub-grid,.exchange-card-destinations{grid-template-columns:1fr}.rival-hero{padding:13px}.rival-hero-art{font-size:30px}.rival-squad-summary b{font-size:16px}}
 
 .event-ended{filter:saturate(.72)}.event-ended .teacher-event-kicker,.event-ended .culture-event-kicker{opacity:.72}.event-ended .event-closed{background:#30384b;border-color:#65728a;color:#d5dced}
+.server-mission-row{align-items:flex-start}.server-mission-meta{display:block;font-size:11px;color:#9fdbff;margin:5px 0}.server-mission-progress{height:7px;border-radius:10px;background:#293952;overflow:hidden;margin:7px 0}.server-mission-progress>span{display:block;height:100%;background:linear-gradient(90deg,#46cba0,#70b7ff);border-radius:10px}.upo-server-maintenance{padding:12px;margin:10px 0;border:1px solid #d49d45;border-radius:12px;background:#392b18;color:#ffe5ad;font-size:12px;line-height:1.5}.upo-server-maintenance[hidden]{display:none}
 </style>
 
 </head>
@@ -554,6 +555,14 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
       <div id="serverEventList" class="teacher-gift-list"><div class="tiny">Đang tải sự kiện từ máy chủ...</div></div>
      </section>
 
+
+<section class="panel section player-service-subpanel" id="publisherMissionsPanel">
+ <div class="player-service-subtitle">🎯 MISSION HUB · NHIỆM VỤ MÁY CHỦ <button type="button" class="secondary" id="serverMissionRefresh">LÀM MỚI</button></div>
+ <p class="tiny">Theo dõi nhiệm vụ hằng ngày, hằng tuần và theo Season. Tiến độ được máy chủ xác minh; phần thưởng là số lượng cố định, không có phần thưởng ngẫu nhiên.</p>
+ <button type="button" class="secondary" id="serverMissionGuestJoin">THAM GIA VỚI TƯ CÁCH KHÁCH</button>
+ <div id="serverMissionList" class="teacher-gift-list"><div class="tiny">Đăng nhập hoặc tham gia phiên khách để xem nhiệm vụ.</div></div>
+</section>
+<div id="serverMaintenanceNotice" class="upo-server-maintenance" role="status" aria-live="polite" hidden></div>
 
   <section class="panel upo-home-quickbar" aria-label="Truy cập nhanh">
    <div class="collectionhead"><h2>🚀 TRUY CẬP NHANH</h2><span class="achievement">5 KHU VỰC CHÍNH</span></div>
@@ -2024,6 +2033,7 @@ function renderServerEventList(items){
   const row=document.createElement('div');row.className='server-gift-row';const content=document.createElement('div');
   const title=document.createElement('b');title.textContent=(item.banner_emoji||'🎉')+' '+String(item.title||'Sự kiện UPO');content.appendChild(title);
   const schedule=document.createElement('small');schedule.textContent=(upcoming?'Sắp diễn ra':ended?'Đã kết thúc':'ĐANG DIỄN RA')+' · '+eventTimeLabel(item.starts_at)+' → '+eventTimeLabel(item.ends_at);content.appendChild(schedule);
+  if(item.season?.title){const season=document.createElement('small');season.textContent='🏆 Season: '+String(item.season.title);content.appendChild(season);}
   if(canClaim){const reward=document.createElement('small');reward.textContent=playerRewardText(item.rewards);content.appendChild(reward);}
   else{const info=document.createElement('small');info.textContent='Sự kiện thông tin · không có phần thưởng nhận trực tiếp';content.appendChild(info);}
   if(item.body){const description=document.createElement('small');description.textContent=String(item.body);content.appendChild(description);}
@@ -2032,6 +2042,48 @@ function renderServerEventList(items){
   button.disabled=!canClaim||!!item.claimed||!active;button.addEventListener('click',()=>claimServerEvent(item.id,button));
   row.append(content,button);host.appendChild(row);
  });
+}
+function renderServerMissionList(items){
+ const host=$('serverMissionList');if(!host)return;host.replaceChildren();
+ if(!Array.isArray(items)||!items.length){const empty=document.createElement('p');empty.className='tiny';empty.textContent='Hiện chưa có nhiệm vụ máy chủ đang mở.';host.appendChild(empty);return;}
+ items.forEach(item=>{
+  const row=document.createElement('div');row.className='server-gift-row server-mission-row';
+  const content=document.createElement('div');
+  const title=document.createElement('b');title.textContent='🎯 '+String(item.title||'Nhiệm vụ UPO');content.appendChild(title);
+  const meta=document.createElement('small');meta.className='server-mission-meta';meta.textContent=String(item.progress||0)+' / '+String(item.target_count||1)+' · '+playerRewardText(item.rewards);content.appendChild(meta);
+  if(item.season?.title){const season=document.createElement('small');season.className='server-mission-meta';season.textContent='🏆 '+String(item.season.title);content.appendChild(season);}
+  if(item.description){const desc=document.createElement('small');desc.textContent=String(item.description);content.appendChild(desc);}
+  const progress=document.createElement('div');progress.className='server-mission-progress';
+  const fill=document.createElement('span');fill.style.width=Math.max(0,Math.min(100,(Number(item.progress)||0)*100/Math.max(1,Number(item.target_count)||1)))+'%';progress.appendChild(fill);content.appendChild(progress);
+  const button=document.createElement('button');button.type='button';button.textContent=item.claimed?'✅ ĐÃ NHẬN':item.can_claim?'NHẬN THƯỞNG':'ĐANG LÀM';button.disabled=!item.can_claim||!!item.claimed;
+  button.addEventListener('click',()=>claimServerMission(item.id,button));row.append(content,button);host.appendChild(row);
+ });
+}
+async function loadServerMissions(){
+ const host=$('serverMissionList');if(!host)return;const session=readPlayerSession();
+ const join=$('serverMissionGuestJoin');if(join)join.hidden=!!session?.access_token;
+ if(!session?.access_token){host.replaceChildren();const note=document.createElement('p');note.className='tiny';note.textContent='Đăng nhập hoặc bắt đầu phiên khách để theo dõi tiến độ nhiệm vụ.';host.appendChild(note);return;}
+ try{const data=await playerApiRequest('/api/player/missions');renderServerMissionList(data.items||[]);}
+ catch(error){host.replaceChildren();const note=document.createElement('p');note.className='tiny';note.textContent=error.message||'Chưa tải được nhiệm vụ.';host.appendChild(note);}
+}
+async function startGuestMissionSession(){
+ const button=$('serverMissionGuestJoin');if(button)button.disabled=true;
+ try{await ensureGuestPlayerSession();await loadServerMissions();}
+ catch(error){const host=$('serverMissionList');if(host)host.textContent=error.message;}
+ finally{if(button)button.disabled=false;}
+}
+async function claimServerMission(missionId,button){
+ if(button)button.disabled=true;
+ try{await playerApiRequest('/api/player/missions/'+missionId+'/claim',{method:'POST',body:{}});await syncServerPlayerRewards(false);toast('🎯 Đã nhận thưởng nhiệm vụ máy chủ!');await loadServerMissions();}
+ catch(error){const status=$('playerAccountStatus');if(status)status.textContent='❌ '+error.message;if(button)button.disabled=false;}
+}
+async function loadServerStatus(){
+ const node=$('serverMaintenanceNotice');if(!node)return;
+ try{const response=await fetch('/api/server/status',{cache:'no-store'}),data=await response.json().catch(()=>({}));if(!response.ok)throw new Error('Không thể tải trạng thái máy chủ.');
+  const disabled=Object.entries(data.feature_flags||{}).filter(([,enabled])=>enabled===false).map(([name])=>name.toUpperCase());const parts=[];
+  if(data.maintenance_enabled)parts.push('🛠️ '+String(data.maintenance_message||'Máy chủ đang bảo trì.'));
+  if(disabled.length)parts.push('Tạm dừng: '+disabled.join(', ')+'.');node.textContent=parts.join(' ');node.hidden=!parts.length;
+ }catch{node.hidden=true;}
 }
 async function loadServerEvents(){
  const host=$('serverEventList');if(!host)return;
@@ -2465,6 +2517,10 @@ function setupRivalFeatures(){
  $('newsOpen').addEventListener('click',()=>{$('newsModal').hidden=false;$('newsModal').setAttribute('aria-hidden','false');loadServerAnnouncements();playUpoSound('click');});
  $('eventsOpen').addEventListener('click',()=>{$('opoTabMore').click();setTimeout(()=>{$('publisherEventsPanel')?.scrollIntoView({behavior:'smooth',block:'start'});loadServerEvents();},100);playUpoSound('click');});
  $('serverEventRefresh').addEventListener('click',loadServerEvents);
+ $('serverMissionRefresh')?.addEventListener('click',loadServerMissions);
+ $('serverMissionGuestJoin')?.addEventListener('click',startGuestMissionSession);
+ window.addEventListener('upo:session-changed',loadServerMissions);
+ loadServerMissions();loadServerStatus();setInterval(loadServerStatus,60000);
  loadServerAnnouncements();setInterval(loadServerAnnouncements,60000);
  document.querySelectorAll('[data-close-news]').forEach(b=>b.addEventListener('click',()=>{$('newsModal').hidden=true;$('newsModal').setAttribute('aria-hidden','true');}));
  document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('newsModal').hidden=true;$('newsModal').setAttribute('aria-hidden','true');}});
