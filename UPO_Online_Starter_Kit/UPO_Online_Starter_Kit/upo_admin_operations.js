@@ -377,11 +377,12 @@ function makeOperations(deps) {
   async function guard(req, res, url) {
     if (url.pathname === '/api/server/status' && req.method === 'GET') {
       const controls = await loadControls();
-      return json(res, 200, {
+      json(res, 200, {
         ok: true, maintenance_enabled: controls.maintenance_enabled,
         maintenance_message: controls.maintenance_enabled ? controls.maintenance_message : '',
         feature_flags: controls.feature_flags
       });
+      return true;
     }
     const route = url.pathname;
     let feature = '';
@@ -393,10 +394,12 @@ function makeOperations(deps) {
     if (!feature) return false;
     const controls = await loadControls();
     if (controls.feature_flags[feature] === false) {
-      return json(res, 503, { error: 'Tính năng ' + feature.toUpperCase() + ' đang tạm tắt để bảo trì.', code: 'feature_disabled' });
+      json(res, 503, { error: 'Tính năng ' + feature.toUpperCase() + ' đang tạm tắt để bảo trì.', code: 'feature_disabled' });
+      return true;
     }
     if (controls.maintenance_enabled && req.method !== 'GET') {
-      return json(res, 503, { error: controls.maintenance_message || DEFAULT_MESSAGE, code: 'maintenance_mode' });
+      json(res, 503, { error: controls.maintenance_message || DEFAULT_MESSAGE, code: 'maintenance_mode' });
+      return true;
     }
     return false;
   }
@@ -419,7 +422,7 @@ function makeOperations(deps) {
     return html;
   }
 
-  return { handle, guard, recordActivity, loadControls, renderAdminOperationsPage };
+  return { handle, guard, recordActivity, loadControls, renderAdminOperationsPage, validateSeasonId };
 }
 
 module.exports = { makeOperations };
