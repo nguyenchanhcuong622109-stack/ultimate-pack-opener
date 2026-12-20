@@ -1,20 +1,12 @@
 -- UPO Rainbow Pack V1
--- Adds per-Rainbow Standard/Premium economy and extends all existing six-pack
--- allowlists without changing legacy pack prices, weights, wallets, or claims.
+-- Adds the fixed Rainbow bundle and extends six-pack allowlists without changing
+-- legacy pack prices, rarity settings, wallets, or reward balances.
 
 BEGIN;
 
-ALTER TABLE public.upo_economy_settings
-  ADD COLUMN IF NOT EXISTS rainbow_standard_weights jsonb NOT NULL
-    DEFAULT '{"Common":35,"Uncommon":23,"Rare":20,"Epic":12,"Legendary":6,"Mythic":2.5,"Divine":0.9,"Secret":0.45,"Celestival":0.12,"Transcendent":0.025,"Limited":0.005}'::jsonb,
-  ADD COLUMN IF NOT EXISTS rainbow_premium_weights jsonb NOT NULL
-    DEFAULT '{"Common":34,"Uncommon":24,"Rare":18.5,"Epic":11.5,"Legendary":7,"Mythic":3,"Divine":1.2,"Secret":0.55,"Celestival":0.18,"Transcendent":0.05,"Limited":0.02}'::jsonb;
-
 -- Preserve each environment's original baseline when Rainbow is first added.
 UPDATE public.upo_economy_settings
-SET rainbow_standard_weights = standard_weights,
-    rainbow_premium_weights = premium_weights,
-    revision = revision + 1,
+SET revision = revision + 1,
     updated_at = now(),
     pack_prices = CASE
       WHEN coalesce(pack_prices, '{}'::jsonb) ? 'rainbow' THEN pack_prices
