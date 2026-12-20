@@ -33,6 +33,8 @@ test('Fixed mode saves its own style but remains ineligible below POWER 400', ()
     playstyle_key: 'control'
   });
   assert.equal(isCustomCardPlaystyleEligible(399, 'fixed'), false);
+  assert.equal(isCustomCardPlaystyleEligible(600, 'unsupported'), false);
+  assert.equal(isCustomCardPlaystyleEligible(400.5, 'fixed'), false);
 });
 
 test('None mode clears a previously selected style', () => {
