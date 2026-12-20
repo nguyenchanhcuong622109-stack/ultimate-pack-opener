@@ -1526,7 +1526,7 @@ function openPacks(packCount,discount=0,premium=false,usePremiumTicket=false,eco
   playUpoSound('flip');setTimeout(()=>$('results').classList.remove('bulk-reveal'),2300);
   showApsCinematic(high);showPackCelebration(high);
   setNotice(high.rarity==='Limited'?'🏆 LIMITED!!! THẺ GIỚI HẠN CỰC HIẾM!':high.rarity==='Transcendent'?'🌠 TRANSCENDENT PULL!!!':high.rarity==='Celestival'?'🌌 CELESTIVAL PULL!!!':high.rarity==='Secret'?'🌌 SECRET!!! KHÔNG THỂ TIN ĐƯỢC!':high.rarity==='Divine'?'💎 DIVINE PULL!':high.rarity==='Mythic'?'🔥 MYTHIC!!! QUÁ MAY MẮN!':high.rarity==='Legendary'?'👑 LEGENDARY PULL!':`${safeCount} ${premium?'Premium':'Standard'} pack đã mở · nhận ${cardCount} thẻ!`);
-  busy=false;['open1','open5','open10'].forEach(id=>$(id).disabled=false);
+  busy=false;['open1','open5','open10'].forEach(id=>$(id).disabled=false);if(isRainbow){$('open5').disabled=true;$('open10').disabled=true;}
   checkMissions();renderAll();save();
  },850);
 }
