@@ -1,0 +1,170 @@
+<section id="missionPanel" class="panel anchorPanel">
+ <h2>🎯 Mission & Quest Manager</h2>
+ <p class="muted">Nhiệm vụ dùng hoạt động máy chủ xác minh được: đăng nhập, tiến hóa thẻ Online và nhận sự kiện. PvP/Co-op/Tournament được kết nối sau khi trận đấu gắn với tài khoản. Phần thưởng chỉ là số lượng Coins, Diamonds và Premium Tickets cố định.</p>
+ <form id="upoMissionForm">
+  <input id="upoMissionId" type="hidden">
+  <label>Tên nhiệm vụ</label><input id="upoMissionTitle" maxlength="100" required placeholder="Ví dụ: Đăng nhập hôm nay">
+  <label>Mô tả</label><textarea id="upoMissionDescription" maxlength="1000"></textarea>
+  <div class="pair">
+   <div><label>Hoạt động</label><select id="upoMissionActivity"><option value="daily_login">Đăng nhập</option><option value="evolve_card">Tiến hóa thẻ Online</option><option value="event_claim">Nhận sự kiện</option></select></div>
+   <div><label>Chu kỳ</label><select id="upoMissionCadence"><option value="daily">Hằng ngày</option><option value="weekly">Hằng tuần</option><option value="season">Theo Season</option><option value="one_time">Một lần</option></select></div>
+  </div>
+  <label>Season liên kết (bắt buộc nếu chọn Theo Season)</label><select id="upoMissionSeason"><option value="">Không thuộc Season</option></select>
+  <div class="pair">
+   <div><label>Mục tiêu số lần</label><input id="upoMissionTarget" type="number" min="1" max="1000" value="1" required></div>
+   <div><label>Coins thưởng</label><input id="upoMissionCoins" type="number" min="0" max="999999999999999" value="100"></div>
+  </div>
+  <div class="pair">
+   <div><label>Diamonds thưởng</label><input id="upoMissionDiamonds" type="number" min="0" max="999999999999999" value="0"></div>
+   <div><label>Premium Tickets thưởng</label><input id="upoMissionTickets" type="number" min="0" max="999999999" value="0"></div>
+  </div>
+  <div class="pair eventSchedule">
+   <div><label>Bắt đầu (giờ Việt Nam)</label><input id="upoMissionStart" type="datetime-local" required></div>
+   <div><label>Kết thúc (giờ Việt Nam)</label><input id="upoMissionEnd" type="datetime-local" required></div>
+  </div>
+  <label class="check"><input id="upoMissionPublish" type="checkbox"><span>Phát hành ngay</span></label>
+  <div class="actions"><button id="upoMissionSubmit" type="submit">Tạo nhiệm vụ</button><button id="upoMissionCancel" class="secondary" type="button" hidden>Hủy sửa</button></div>
+ </form>
+ <div id="upoMissionStatus" class="status"></div><div id="upoMissionList"></div>
+</section>
+<section id="serverControlPanel" class="panel anchorPanel">
+ <h2>🛠️ Server Control Center</h2>
+ <p class="muted">Bảo trì chặn thao tác chơi/thay đổi trong hệ thống được chọn. Admin, đăng nhập và nội dung công khai vẫn hoạt động. Tắt tính năng không xóa phòng hoặc dữ liệu.</p>
+ <form id="upoServerControlsForm">
+  <label class="check"><input id="upoMaintenance" type="checkbox"><span><b>Bật chế độ bảo trì toàn server</b></span></label>
+  <label>Thông báo bảo trì</label><textarea id="upoMaintenanceMessage" maxlength="500">Máy chủ đang bảo trì. Vui lòng quay lại sau.</textarea>
+  <h3>Tạm tắt hệ thống</h3>
+  <div class="pair">
+   <label class="check"><input id="upoFeatureOnline" type="checkbox"><span>UPO Online</span></label>
+   <label class="check"><input id="upoFeaturePvp" type="checkbox"><span>PvP</span></label>
+   <label class="check"><input id="upoFeatureCoop" type="checkbox"><span>Co-op / Boss Raid</span></label>
+   <label class="check"><input id="upoFeatureTrading" type="checkbox"><span>Player Trading</span></label>
+   <label class="check"><input id="upoFeatureTournaments" type="checkbox"><span>Tournament</span></label>
+  </div>
+  <div class="actions"><button type="submit">Lưu cấu hình Server</button><button type="button" class="secondary" id="upoControlsRefresh">Tải lại</button></div>
+ </form>
+ <div id="upoControlsStatus" class="status"></div>
+</section>
+<section id="seasonPanel" class="panel anchorPanel">
+ <h2>🏆 Event & Season Manager</h2>
+ <p class="muted">Tạo Season có lịch bắt đầu/kết thúc. Season có thể gắn với sự kiện hiện tại và nhiệm vụ theo mùa; hệ thống sự kiện cũ vẫn giữ nguyên.</p>
+ <form id="upoSeasonForm">
+  <input id="upoSeasonId" type="hidden">
+  <label>Tên Season</label><input id="upoSeasonTitle" maxlength="100" required placeholder="UPO WINTER SEASON">
+  <label>Mô tả</label><textarea id="upoSeasonDescription" maxlength="2000"></textarea>
+  <label>Theme key</label><input id="upoSeasonTheme" maxlength="40" value="general">
+  <div class="pair eventSchedule">
+   <div><label>Bắt đầu (giờ Việt Nam)</label><input id="upoSeasonStart" type="datetime-local" required></div>
+   <div><label>Kết thúc (giờ Việt Nam)</label><input id="upoSeasonEnd" type="datetime-local" required></div>
+  </div>
+  <label class="check"><input id="upoSeasonPublish" type="checkbox"><span>Phát hành Season</span></label>
+  <div class="actions"><button id="upoSeasonSubmit" type="submit">Tạo Season</button><button id="upoSeasonCancel" class="secondary" type="button" hidden>Hủy sửa</button></div>
+ </form>
+ <div id="upoSeasonStatus" class="status"></div><div id="upoSeasonList"></div>
+</section>
+<script>
+(function(){
+ const $=id=>document.getElementById(id),tokenKey='upo_admin_access_token';
+ let loaded=false,seasonRows=[];
+ const fmt=n=>Number(n||0).toLocaleString('vi-VN');
+ const show=(id,message,bad=false)=>{const el=$(id);if(el){el.textContent=message;el.className='status '+(bad?'bad':'good');}};
+ const api=async(path,options={})=>{
+  const token=sessionStorage.getItem(tokenKey)||'';
+  if(!token)throw new Error('Hãy đăng nhập Admin để sử dụng Operations Center.');
+  const response=await fetch(path,{...options,cache:'no-store',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token,...(options.headers||{})}});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'Yêu cầu thất bại ('+response.status+').');
+  return data;
+ };
+ const localInput=value=>value?new Date(value).toLocaleString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).slice(0,16).replace(' ','T'):'';
+ const iso=id=>{const value=$(id).value;return value?new Date(value+':00+07:00').toISOString():null;};
+ const rewardText=r=>{const parts=[];if(Number(r&&r.coins))parts.push(fmt(r.coins)+' Coins');if(Number(r&&r.diamonds))parts.push(fmt(r.diamonds)+' Diamonds');if(Number(r&&r.premium_tickets))parts.push(fmt(r.premium_tickets)+' Premium Tickets');return parts.join(' · ')||'Chưa có thưởng';};
+ const activityName=k=>({daily_login:'Đăng nhập',evolve_card:'Tiến hóa thẻ Online',event_claim:'Nhận sự kiện'}[k]||k);
+ const cadenceName=k=>({daily:'Hằng ngày',weekly:'Hằng tuần',season:'Theo Season',one_time:'Một lần'}[k]||k);
+ function renderSelects(){
+  ['upoMissionSeason','eventSeasonId'].forEach(id=>{
+   const select=$(id);if(!select)return;const selected=select.value;select.replaceChildren();
+   const empty=document.createElement('option');empty.value='';empty.textContent='Không thuộc Season';select.appendChild(empty);
+   seasonRows.forEach(s=>{const option=document.createElement('option');option.value=s.id;option.textContent=s.title+(s.is_published?'':' · Bản nháp');select.appendChild(option);});
+   if(selected)select.value=selected;
+  });
+ }
+ async function loadSeasons(){
+  const data=await api('/api/admin/seasons');seasonRows=data.items||[];renderSelects();
+  const host=$('upoSeasonList');host.replaceChildren();
+  seasonRows.forEach(row=>{
+   const box=document.createElement('div');box.className='item';
+   const title=document.createElement('strong');title.textContent='🏆 '+row.title;
+   const detail=document.createElement('pre');detail.textContent=(row.is_published?'Đã phát hành':'Bản nháp / tạm dừng')+'\n'+new Date(row.starts_at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})+' → '+new Date(row.ends_at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})+'\n'+(row.description||'');
+   const edit=document.createElement('button');edit.type='button';edit.className='secondary';edit.textContent='Sửa';edit.addEventListener('click',()=>editSeason(row));
+   const toggle=document.createElement('button');toggle.type='button';toggle.className='secondary';toggle.textContent=row.is_published?'Tạm dừng':'Phát hành';
+   toggle.addEventListener('click',async()=>{toggle.disabled=true;try{await api('/api/admin/seasons/'+row.id+'/publish',{method:'PATCH',body:JSON.stringify({active:!row.is_published})});await refreshAll();}catch(e){show('upoSeasonStatus',e.message,true);toggle.disabled=false;}});
+   box.append(title,detail,edit,toggle);host.appendChild(box);
+  });
+  if(!host.children.length)host.textContent='Chưa tạo Season nào.';
+  renderSelects();
+ }
+ function editSeason(row){
+  $('upoSeasonId').value=row.id;$('upoSeasonTitle').value=row.title||'';$('upoSeasonDescription').value=row.description||'';
+  $('upoSeasonTheme').value=row.theme_key||'general';$('upoSeasonStart').value=localInput(row.starts_at);
+  $('upoSeasonEnd').value=localInput(row.ends_at);$('upoSeasonPublish').checked=!!row.is_published;
+  $('upoSeasonSubmit').textContent='Lưu thay đổi';$('upoSeasonCancel').hidden=false;
+  $('seasonPanel').scrollIntoView({behavior:'smooth',block:'start'});
+ }
+ function resetSeason(){$('upoSeasonForm').reset();$('upoSeasonId').value='';$('upoSeasonTheme').value='general';$('upoSeasonSubmit').textContent='Tạo Season';$('upoSeasonCancel').hidden=true;}
+ async function loadMissions(){
+  const data=await api('/api/admin/missions');const host=$('upoMissionList');host.replaceChildren();
+  (data.items||[]).forEach(row=>{
+   const box=document.createElement('div');box.className='item';
+   const title=document.createElement('strong');title.textContent='🎯 '+row.title;
+   const detail=document.createElement('pre');detail.textContent=(row.is_published?'Đã phát hành':'Bản nháp / tạm dừng')+'\n'+activityName(row.activity_key)+' · '+cadenceName(row.cadence)+' · Mục tiêu '+row.target_count+'\nThưởng: '+rewardText(row.rewards)+'\n'+new Date(row.starts_at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})+' → '+new Date(row.ends_at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})+'\n'+(row.description||'');
+   const edit=document.createElement('button');edit.type='button';edit.className='secondary';edit.textContent='Sửa';edit.addEventListener('click',()=>editMission(row));
+   const toggle=document.createElement('button');toggle.type='button';toggle.className='secondary';toggle.textContent=row.is_published?'Tạm dừng':'Phát hành';
+   toggle.addEventListener('click',async()=>{toggle.disabled=true;try{await api('/api/admin/missions/'+row.id+'/publish',{method:'PATCH',body:JSON.stringify({active:!row.is_published})});await loadMissions();}catch(e){show('upoMissionStatus',e.message,true);toggle.disabled=false;}});
+   box.append(title,detail,edit,toggle);host.appendChild(box);
+  });
+  if(!host.children.length)host.textContent='Chưa tạo nhiệm vụ nào.';
+ }
+ function editMission(row){
+  $('upoMissionId').value=row.id;$('upoMissionTitle').value=row.title||'';$('upoMissionDescription').value=row.description||'';
+  $('upoMissionActivity').value=row.activity_key;$('upoMissionCadence').value=row.cadence;$('upoMissionTarget').value=row.target_count;
+  $('upoMissionCoins').value=row.rewards&&row.rewards.coins||0;$('upoMissionDiamonds').value=row.rewards&&row.rewards.diamonds||0;$('upoMissionTickets').value=row.rewards&&row.rewards.premium_tickets||0;
+  $('upoMissionStart').value=localInput(row.starts_at);$('upoMissionEnd').value=localInput(row.ends_at);
+  $('upoMissionPublish').checked=!!row.is_published;$('upoMissionSeason').value=row.season_id||'';
+  $('upoMissionSubmit').textContent='Lưu thay đổi';$('upoMissionCancel').hidden=false;
+  $('missionPanel').scrollIntoView({behavior:'smooth',block:'start'});
+ }
+ function resetMission(){$('upoMissionForm').reset();$('upoMissionId').value='';$('upoMissionTarget').value='1';$('upoMissionCoins').value='100';$('upoMissionDiamonds').value='0';$('upoMissionTickets').value='0';$('upoMissionSubmit').textContent='Tạo nhiệm vụ';$('upoMissionCancel').hidden=true;}
+ async function loadControls(){
+  const data=await api('/api/admin/server-controls');const c=data.controls||{},f=c.feature_flags||{};
+  $('upoMaintenance').checked=!!c.maintenance_enabled;$('upoMaintenanceMessage').value=c.maintenance_message||'Máy chủ đang bảo trì. Vui lòng quay lại sau.';
+  $('upoFeatureOnline').checked=f.online!==false;$('upoFeaturePvp').checked=f.pvp!==false;$('upoFeatureCoop').checked=f.coop!==false;
+  $('upoFeatureTrading').checked=f.trading!==false;$('upoFeatureTournaments').checked=f.tournaments!==false;
+  show('upoControlsStatus','Đã tải cấu hình '+String(c.environment||'').toUpperCase()+'.');
+ }
+ async function loadAll(){if(loaded)return;try{await Promise.all([loadSeasons(),loadMissions(),loadControls()]);loaded=true;show('upoMissionStatus','Operations Center đã kết nối máy chủ.');}catch(e){show('upoMissionStatus',e.message,true);show('upoSeasonStatus',e.message,true);}}
+ async function refreshAll(){loaded=false;await loadAll();}
+ function wire(){
+  $('upoSeasonForm').addEventListener('submit',async e=>{
+   e.preventDefault();const id=$('upoSeasonId').value;
+   const body={title:$('upoSeasonTitle').value,description:$('upoSeasonDescription').value,theme_key:$('upoSeasonTheme').value,starts_at:iso('upoSeasonStart'),ends_at:iso('upoSeasonEnd'),publish:$('upoSeasonPublish').checked};
+   try{await api(id?'/api/admin/seasons/'+id:'/api/admin/seasons',{method:id?'PATCH':'POST',body:JSON.stringify(body)});show('upoSeasonStatus',id?'Đã cập nhật Season.':'Đã tạo Season.');resetSeason();await refreshAll();}catch(err){show('upoSeasonStatus',err.message,true);}
+  });
+  $('upoSeasonCancel').addEventListener('click',resetSeason);
+  $('upoMissionForm').addEventListener('submit',async e=>{
+   e.preventDefault();const id=$('upoMissionId').value;
+   const body={title:$('upoMissionTitle').value,description:$('upoMissionDescription').value,activity_key:$('upoMissionActivity').value,cadence:$('upoMissionCadence').value,season_id:$('upoMissionSeason').value||null,target_count:Number($('upoMissionTarget').value),rewards:{coins:Number($('upoMissionCoins').value||0),diamonds:Number($('upoMissionDiamonds').value||0),premium_tickets:Number($('upoMissionTickets').value||0)},starts_at:iso('upoMissionStart'),ends_at:iso('upoMissionEnd'),publish:$('upoMissionPublish').checked};
+   try{await api(id?'/api/admin/missions/'+id:'/api/admin/missions',{method:id?'PATCH':'POST',body:JSON.stringify(body)});show('upoMissionStatus',id?'Đã cập nhật nhiệm vụ.':'Đã tạo nhiệm vụ.');resetMission();await refreshAll();}catch(err){show('upoMissionStatus',err.message,true);}
+  });
+  $('upoMissionCancel').addEventListener('click',resetMission);
+  $('upoServerControlsForm').addEventListener('submit',async e=>{
+   e.preventDefault();const body={maintenance_enabled:$('upoMaintenance').checked,maintenance_message:$('upoMaintenanceMessage').value,feature_flags:{online:$('upoFeatureOnline').checked,pvp:$('upoFeaturePvp').checked,coop:$('upoFeatureCoop').checked,trading:$('upoFeatureTrading').checked,tournaments:$('upoFeatureTournaments').checked}};
+   try{await api('/api/admin/server-controls',{method:'PATCH',body:JSON.stringify(body)});show('upoControlsStatus','Đã lưu cấu hình Server.');await loadControls();}catch(err){show('upoControlsStatus',err.message,true);}
+  });
+  $('upoControlsRefresh').addEventListener('click',()=>loadControls().catch(e=>show('upoControlsStatus',e.message,true)));
+ }
+ window.upoAdminOpsLoadSeasons=()=>loadSeasons().catch(e=>show('upoSeasonStatus',e.message,true));
+ wire();
+ const timer=setInterval(()=>{if(sessionStorage.getItem(tokenKey)){clearInterval(timer);loadAll();}},500);
+})();
+</script>
