@@ -1556,7 +1556,7 @@ function renderCustomCardCatalog(){
  if(count)count.textContent=cards.length+' thẻ';
  if(!cards.length){host.innerHTML='<div class="empty">Chưa có thẻ tùy chỉnh nào được Admin phát hành trong danh mục chung.</div>';return;}
  host.innerHTML=cards.map(card=>{
-  const packs=(card.pack_rules||[]).filter(rule=>Number(rule.drop_weight)>0).map(rule=>({pokemon:'Pokémon',football:'Football',meme:'Meme',basketball:'Basketball',anime_heroes:'Anime Heroes',supercar:'Supercar'}[rule.pack_key]||rule.pack_key));
+  const packs=(card.pack_rules||[]).filter(rule=>Number(rule.drop_weight)>0).map(rule=>({pokemon:'Pokémon',football:'Football',meme:'Meme',basketball:'Basketball',anime_heroes:'Anime Heroes',supercar:'Supercar',rainbow:'Rainbow'}[rule.pack_key]||rule.pack_key));
   return '<article class="showcase-card"><div class="showcase-art">'+escapeHTML(card.emoji||'🎴')+'</div><b>'+escapeHTML(card.name||'Custom Card')+'</b><small>'+escapeHTML(card.card_id)+' · '+escapeHTML(card.rarity)+'</small><small class="showcase-power">⚡ POWER '+Number(card.power||0)+'</small><small>Pack: '+escapeHTML(packs.join(', ')||'Chỉ danh mục chung')+'</small></article>';
  }).join('');
 }
