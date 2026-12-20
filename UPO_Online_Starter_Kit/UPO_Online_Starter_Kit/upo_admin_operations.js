@@ -8,6 +8,23 @@ const ACTIVITY_KEYS = new Set(['daily_login', 'evolve_card', 'event_claim']);
 const CADENCES = new Set(['daily', 'weekly', 'season', 'one_time']);
 const FEATURE_KEYS = ['online', 'pvp', 'coop', 'trading', 'tournaments'];
 const DEFAULT_MESSAGE = 'Máy chủ đang bảo trì. Vui lòng quay lại sau.';
+const PLAYSTYLE_KEYS = new Set(['speed', 'aggressive', 'defensive', 'balanced', 'control', 'synergy']);
+const PLAYSTYLE_STATS = new Set(['attack', 'defense', 'speed', 'control', 'synergy']);
+
+function sanitizePlaystyleModifiers(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw Object.assign(new Error('Cấu hình chỉ số Playstyle không hợp lệ.'), { status: 400 });
+  }
+  const entries = Object.entries(input);
+  if (!entries.length || entries.length > PLAYSTYLE_STATS.size ||
+      entries.some(([key, value]) => !PLAYSTYLE_STATS.has(key) ||
+        !Number.isInteger(value) || value < -25 || value > 25) ||
+      !entries.some(([, value]) => value > 0)) {
+    throw Object.assign(new Error('Mỗi Playstyle cần ít nhất một chỉ số tăng; giá trị phải là số nguyên từ -25% đến +25%.'), { status: 400 });
+  }
+  return Object.fromEntries(entries);
+}
+
 
 function vietnamDateParts(value = new Date()) {
   const parts = new Intl.DateTimeFormat('en-GB', {
@@ -117,6 +134,67 @@ function makeOperations(deps) {
       throw Object.assign(new Error('Cần có tên, giờ bắt đầu và giờ kết thúc hợp lệ.'), { status: 400 });
     }
     return { title, description, starts_at, ends_at };
+  }
+
+  async function handlePlaystyles(req, res, url) {
+    if (req.method === 'GET' && url.pathname === '/api/admin/playstyles') {
+      await adminJson(req, res, async () => {
+        const items = await supabaseRestRequest('upo_playstyle_settings', {
+          select: 'environment,playstyle_key,title,description,is_enabled,min_card_power,stat_modifiers,updated_at',
+          environment: 'eq.' + environment, order: 'playstyle_key.asc', limit: '20'
+        });
+        if (!Array.isArray(items) || !items.length) {
+          return json(res, 503, { ok: false, error: 'Chưa cài cấu hình Playstyle. Hãy áp dụng migration upo_playstyle_manager_v1.' });
+        }
+        return json(res, 200, { ok: true, environment, items });
+      });
+      return true;
+    }
+
+    const edit = url.pathname.match(/^\/api\/admin\/playstyles\/([a-z_]+)$/);
+    if (req.method === 'PATCH' && edit) {
+      if (!PLAYSTYLE_KEYS.has(edit[1])) {
+        json(res, 404, { error: 'Không tìm thấy Playstyle.' });
+        return true;
+      }
+      await adminJson(req, res, async user => {
+        const body = await readBody(req);
+        const patch = {};
+        if (Object.prototype.hasOwnProperty.call(body, 'is_enabled')) {
+          if (typeof body.is_enabled !== 'boolean') {
+            throw Object.assign(new Error('Trạng thái Playstyle phải là bật hoặc tắt.'), { status: 400 });
+          }
+          patch.is_enabled = body.is_enabled;
+        }
+        if (Object.prototype.hasOwnProperty.call(body, 'description')) {
+          if (typeof body.description !== 'string') {
+            throw Object.assign(new Error('Mô tả Playstyle không hợp lệ.'), { status: 400 });
+          }
+          patch.description = cleanText(body.description, 300);
+        }
+        if (Object.prototype.hasOwnProperty.call(body, 'stat_modifiers')) {
+          patch.stat_modifiers = sanitizePlaystyleModifiers(body.stat_modifiers);
+        }
+        if (!Object.keys(patch).length) {
+          throw Object.assign(new Error('Không có thay đổi để lưu.'), { status: 400 });
+        }
+        patch.updated_by = user.id;
+        patch.updated_at = new Date().toISOString();
+        const rows = await supabaseRestRequest('upo_playstyle_settings', {
+          environment: 'eq.' + environment, playstyle_key: 'eq.' + edit[1]
+        }, {
+          method: 'PATCH', prefer: 'return=representation', body: patch
+        });
+        const item = Array.isArray(rows) ? rows[0] : rows;
+        if (!item) return json(res, 404, { error: 'Không tìm thấy cấu hình Playstyle trong môi trường hiện tại.' });
+        await adminAudit(user.id, 'playstyle.update', 'playstyle', edit[1], {
+          environment, changes: patch
+        });
+        return json(res, 200, { ok: true, item });
+      });
+      return true;
+    }
+    return false;
   }
 
   async function handleSeasons(req, res, url) {
@@ -340,6 +418,7 @@ function makeOperations(deps) {
   }
 
   async function handle(req, res, url) {
+    if (await handlePlaystyles(req, res, url)) return true;
     if (await handleSeasons(req, res, url)) return true;
     if (await handleMissions(req, res, url)) return true;
     if (req.method === 'GET' && url.pathname === '/api/admin/server-controls') {
@@ -408,7 +487,8 @@ function makeOperations(deps) {
 
   function renderAdminOperationsPage(baseHtml) {
     let html = String(baseHtml || '');
-    const nav = '<button type="button" data-jump="missionPanel">🎯 Nhiệm vụ</button>' +
+    const nav = '<button type="button" data-jump="playstyleManagerPanel">🎮 Playstyle</button>' +
+      '<button type="button" data-jump="missionPanel">🎯 Nhiệm vụ</button>' +
       '<button type="button" data-jump="serverControlPanel">🛠️ Điều khiển Server</button>' +
       '<button type="button" data-jump="seasonPanel">🏆 Seasons</button>';
     if (html.includes('</nav>')) html = html.replace('</nav>', nav + '</nav>');
