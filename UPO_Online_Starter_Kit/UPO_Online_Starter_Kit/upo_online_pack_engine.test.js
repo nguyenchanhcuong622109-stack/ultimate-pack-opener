@@ -268,6 +268,32 @@ test('Rainbow migration stores a fixed pack price without Rainbow odds columns',
   assert.ok(!migration.includes('rainbow_premium_weights'));
 });
 
+test('Admin inline scripts parse and expose no Rainbow chance controls', () => {
+  const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+  const prefix = 'const ADMIN_HTML = ';
+  const start = server.indexOf(prefix);
+  const closingTag = '</body></html>';
+  const close = server.indexOf(closingTag, start);
+  assert.ok(start >= 0 && close >= 0, 'ADMIN_HTML must be present in server.js');
+  const literal = server.slice(start + prefix.length, close + closingTag.length + 1);
+  const adminHtml = JSON.parse(literal);
+  const scripts = [...adminHtml.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)];
+  let checked = 0;
+  for (const match of scripts) {
+    const attributes = match[1] || '';
+    const source = match[2] || '';
+    if (/\\bsrc\\s*=/i.test(attributes) || !source.trim() ||
+        /\\btype\\s*=\\s*["'](?:application\\/json|application\\/ld\\+json)["']/i.test(attributes)) continue;
+    assert.doesNotThrow(() => new Function(source), 'Admin inline script #' + (checked + 1) + ' must parse.');
+    checked += 1;
+  }
+  assert.equal(checked, 3);
+  assert.ok(!adminHtml.includes('rainbowStandardWeights'));
+  assert.ok(!adminHtml.includes('rainbowPremiumWeights'));
+  assert.ok(!adminHtml.includes('Rainbow Standard Drop Rate'));
+  assert.ok(!adminHtml.includes('data-cc-pack=\\\\"rainbow'));
+});
+
 test('Rainbow catalog, Online selection and Admin Economy controls are connected', () => {
   const database = JSON.parse(fs.readFileSync(databasePath, 'utf8'));
   const rainbow = database.cards.filter((card) => card.pack_key === 'rainbow');
