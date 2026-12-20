@@ -32,7 +32,7 @@ function makeHarness(overrides = {}) {
       if (table === 'upo_server_controls') return [{ ...controls }];
       if (table === 'upo_playstyle_settings') {
         if (options.method === 'PATCH') {
-          const key = String(query.playstyle_key || '').replace(/^eq\\./, '');
+          const key = String(query.playstyle_key || '').slice(3);
           const item = playstyles.find(row => row.playstyle_key === key && row.environment === 'production');
           if (!item) return [];
           Object.assign(item, options.body);
