@@ -983,8 +983,8 @@ const server = http.createServer(async (req, res) => {
   try { url = new URL(req.url, `http://${req.headers.host || 'localhost'}`); }
   catch { return json(res, 400, { error: 'Đường dẫn không hợp lệ.' }); }
 
-  if (await adminOperations.handle(req, res, url)) return;
   if (await adminOperations.guard(req, res, url)) return;
+  if (await adminOperations.handle(req, res, url)) return;
 
   // Basic crawl metadata for the public preview deployment.
   if (req.method === 'GET' && url.pathname === '/robots.txt') {
