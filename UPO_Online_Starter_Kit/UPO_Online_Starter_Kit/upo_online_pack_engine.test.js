@@ -264,7 +264,7 @@ test('Home Standard pack selector labels update from the live Admin Economy valu
 
 test('Rainbow migration stores a fixed pack price without Rainbow odds columns', () => {
   const migration = fs.readFileSync(path.join(__dirname, 'upo_rainbow_pack_v1.sql'), 'utf8');
-  assert.ok(migration.includes("'{rainbow}', '250'::jsonb"));
+  assert.ok(migration.includes("'{rainbow}', '500'::jsonb"));
   assert.ok(!migration.includes('rainbow_standard_weights'));
   assert.ok(!migration.includes('rainbow_premium_weights'));
 });
@@ -303,8 +303,9 @@ test('Rainbow catalog, Online selection and Admin Economy controls are connected
   assert.deepEqual(rainbow.map((card) => card.card_id), Array.from({ length: 66 }, (_, i) => 'RNB-' + String(i + 1).padStart(3, '0')));
   const html = fs.readFileSync(path.join(__dirname, 'ultimate_pack_opener.html'), 'utf8');
   const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
-  assert.ok(html.includes('data-pack="rainbow"'));
-  assert.ok(html.includes('<option value="rainbow">🌈 RAINBOW BUNDLE · 10 THẺ CỐ ĐỊNH · 250 Coins</option>'));
+  assert.ok(!html.includes('<button class="pack" data-pack="rainbow"'));
+  assert.ok(html.includes('data-shop-rainbow="1"'));
+  assert.ok(html.includes('<option value="rainbow">🌈 RAINBOW BUNDLE · 10 THẺ CỐ ĐỊNH · GIÁ THEO ADMIN</option>'));
   assert.ok(server.includes("rainbow: 'RAINBOW'"));
   assert.ok(!server.includes('rainbowStandardWeights'));
   assert.ok(!server.includes('rainbowPremiumWeights'));
@@ -344,4 +345,24 @@ test('Admin card reward receipts sync idempotently into Online inventory', () =>
   assert.ok(server.includes("(receipt.source_type === 'admin_card' ? 'admin' : '')"));
   assert.ok(server.includes("'admin-card:' + String(receipt.source_id)"));
   assert.ok(server.includes("on_conflict: 'user_id,obtained_via,source_reference'"));
+});
+
+test('uses the Admin-configured Rainbow price while preserving its fixed ten-card contents', () => {
+  const makeEngine = (randomInt) => createPackEngine({
+    databasePath,
+    randomInt,
+    randomUUID: () => '11111111-1111-4111-8111-111111111111'
+  });
+  const config = { pack_prices: { rainbow: 575 } };
+  const first = makeEngine((min) => min).open({
+    packKey: 'rainbow', premium: false, packCount: 1,
+    pityLegendary: 0, pityMythic: 0, economy: config
+  });
+  const second = makeEngine((min, max) => max - 1).open({
+    packKey: 'rainbow', premium: false, packCount: 1,
+    pityLegendary: 0, pityMythic: 0, economy: config
+  });
+  assert.equal(first.coinsCost, 575);
+  assert.equal(first.cardCount, 10);
+  assert.deepEqual(first.items.map((card) => card.cardId), second.items.map((card) => card.cardId));
 });
