@@ -611,7 +611,7 @@ async function adminGiftCodeRewards(input, selectedCardId = '') {
 
   const rewards = adminRewards(input, '', true);
   const rows = await supabaseRestRequest('upo_custom_cards', {
-    select: 'card_id,name,emoji,rarity,power,pack_key,description,revision',
+    select: 'card_id,name,emoji,rarity,power,pack_key,description,revision,playstyle_mode,playstyle_key',
     card_id: 'eq.' + cardId,
     environment: 'eq.' + UPO_ENVIRONMENT,
     is_published: 'eq.true',
@@ -635,6 +635,9 @@ async function adminGiftCodeRewards(input, selectedCardId = '') {
     rarity: card.rarity,
     description: card.description || '',
     base_power: power,
+    playstyle_mode: card.playstyle_mode || 'none',
+    playstyle_key: card.playstyle_key || null,
+    playstyle_eligible: power >= 400 && (card.playstyle_mode || 'none') !== 'none',
     is_custom_card: true,
     custom_card_version: Math.max(1, Number(card.revision) || 1)
   };
@@ -810,6 +813,9 @@ function presentCustomCard(row) {
     power: Number(row.power),
     pack_key: row.pack_key,
     description: row.description || '',
+    playstyle_mode: row.playstyle_mode || 'none',
+    playstyle_key: row.playstyle_key || null,
+    playstyle_eligible: Number(row.power) >= 400 && (row.playstyle_mode || 'none') !== 'none',
     catalog_published: row.include_in_catalog === true,
     pack_rules: Array.isArray(row.pack_rules) ? row.pack_rules : [],
     is_active: row.is_published === true,
@@ -833,6 +839,8 @@ function customCardDbPayload(card, extra = {}) {
     power: card.power,
     pack_key: card.pack_key,
     description: card.description,
+    playstyle_mode: card.playstyle_mode,
+    playstyle_key: card.playstyle_key,
     include_in_catalog: card.catalog_published,
     include_in_pack: packKeys.length > 0,
     pack_keys: packKeys,
@@ -844,7 +852,7 @@ function customCardDbPayload(card, extra = {}) {
 async function loadCustomPackDraws(packKey) {
   try {
     const rows = await supabaseRestRequest('upo_custom_cards', {
-      select: 'card_id,name,emoji,rarity,power,pack_key,description,revision,pack_rules',
+      select: 'card_id,name,emoji,rarity,power,pack_key,description,revision,pack_rules,playstyle_mode,playstyle_key',
       environment: 'eq.' + UPO_ENVIRONMENT,
       is_published: 'eq.true',
       include_in_pack: 'eq.true',
@@ -865,6 +873,9 @@ async function loadCustomPackDraws(packKey) {
             version: Number(card.revision) || 1,
             pack_key: packKey,
             drop_weight: Number(rule.drop_weight),
+            playstyle_mode: card.playstyle_mode || 'none',
+            playstyle_key: card.playstyle_key || null,
+            playstyle_eligible: Number(card.power) >= 400 && (card.playstyle_mode || 'none') !== 'none',
             is_active: true
           });
         }
@@ -905,7 +916,8 @@ function normalizeCustomCardInput(body) {
   return {
     name, emoji, rarity, power, pack_key: packKey, description,
     catalog_published: body.catalog_published === true,
-    pack_rules: packRules
+    pack_rules: packRules,
+    ...normalizeCustomCardPlaystyle(body, power)
   };
 }
 
@@ -950,7 +962,7 @@ async function getCustomCardById(id) {
   const rows = await supabaseRestRequest('upo_custom_cards', {
     id: 'eq.' + id,
     environment: 'eq.' + UPO_ENVIRONMENT,
-    select: 'id,environment,card_id,name,emoji,rarity,power,pack_key,description,include_in_catalog,include_in_pack,pack_keys,pack_rules,drop_weight,is_published,revision,update_existing_version,created_at,updated_at',
+    select: 'id,environment,card_id,name,emoji,rarity,power,pack_key,description,include_in_catalog,include_in_pack,pack_keys,pack_rules,drop_weight,is_published,revision,update_existing_version,playstyle_mode,playstyle_key,created_at,updated_at',
     limit: '1'
   });
   return (rows || [])[0] || null;
@@ -1393,7 +1405,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && url.pathname === '/api/custom-cards') {
     try {
       const rows = await supabaseRestRequest('upo_custom_cards', {
-        select: 'id,environment,card_id,name,emoji,rarity,power,pack_key,description,include_in_catalog,include_in_pack,pack_keys,pack_rules,drop_weight,is_published,revision,update_existing_version,created_at,updated_at',
+        select: 'id,environment,card_id,name,emoji,rarity,power,pack_key,description,include_in_catalog,include_in_pack,pack_keys,pack_rules,drop_weight,is_published,revision,update_existing_version,playstyle_mode,playstyle_key,created_at,updated_at',
         environment: 'eq.' + UPO_ENVIRONMENT,
         order: 'created_at.asc', limit: '1000'
       });
@@ -1445,7 +1457,7 @@ const server = http.createServer(async (req, res) => {
       let customRows = [];
       try {
         customRows = await supabaseRestRequest('upo_custom_cards', {
-          select: 'card_id,name,emoji,rarity,power,pack_key,description,revision',
+          select: 'card_id,name,emoji,rarity,power,pack_key,description,revision,playstyle_mode,playstyle_key',
           environment: 'eq.' + UPO_ENVIRONMENT,
           is_published: 'eq.true',
           order: 'created_at.asc',
@@ -1482,7 +1494,7 @@ const server = http.createServer(async (req, res) => {
     return adminJson(req, res, async () => {
       try {
         const rows = await supabaseRestRequest('upo_custom_cards', {
-          select: 'id,environment,card_id,name,emoji,rarity,power,pack_key,description,include_in_catalog,include_in_pack,pack_keys,pack_rules,drop_weight,is_published,revision,update_existing_version,created_at,updated_at',
+          select: 'id,environment,card_id,name,emoji,rarity,power,pack_key,description,include_in_catalog,include_in_pack,pack_keys,pack_rules,drop_weight,is_published,revision,update_existing_version,playstyle_mode,playstyle_key,created_at,updated_at',
           environment: 'eq.' + UPO_ENVIRONMENT,
           order: 'created_at.desc', limit: '1000'
         });
@@ -1551,13 +1563,14 @@ const server = http.createServer(async (req, res) => {
       const item = presentCustomCard(rawItem);
       let ownershipUpdate = { online_inventory_updated: 0, reward_receipts_updated: 0 };
       if (applyToOwned) {
-        const result = await supabaseRestRequest('rpc/upo_admin_update_custom_card_owned_v1', {}, {
+        const result = await supabaseRestRequest('rpc/upo_admin_update_custom_card_owned_v2', {}, {
           method: 'POST',
           body: {
             p_card_id: item.card_id, p_name: item.name, p_emoji: item.emoji,
             p_rarity: item.rarity, p_power: item.power, p_pack_key: item.pack_key,
             p_pack_name: CUSTOM_CARD_PACK_NAMES[item.pack_key],
-            p_description: item.description, p_version: item.version
+            p_description: item.description, p_version: item.version,
+          p_playstyle_mode: item.playstyle_mode, p_playstyle_key: item.playstyle_key
           }
         });
         ownershipUpdate = {
