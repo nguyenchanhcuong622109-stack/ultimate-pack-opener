@@ -25,7 +25,8 @@ function normalizeCustomCardPlaystyle(body, power) {
 }
 
 function isCustomCardPlaystyleEligible(power, mode) {
-  return Number.isFinite(Number(power)) && Number(power) >= 400 && mode !== 'none';
+  return Number.isInteger(Number(power)) && Number(power) >= 400 &&
+    (mode === 'tendency' || mode === 'fixed');
 }
 
 module.exports = {
