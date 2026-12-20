@@ -121,6 +121,15 @@ test('player mission claim uses the authenticated player identity', async () => 
   assert.equal(rpc.options.body.p_environment, 'production');
 });
 
+test('maintenance guard runs before mission claim handlers', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+  const guardIndex = server.indexOf('if (await adminOperations.guard(req, res, url)) return;');
+  const handlerIndex = server.indexOf('if (await adminOperations.handle(req, res, url)) return;');
+  assert.ok(guardIndex >= 0 && handlerIndex > guardIndex, 'maintenance guard must precede player mutation handlers');
+});
+
 test('Admin Operations inline browser script parses successfully', () => {
   const fs = require('node:fs');
   const vm = require('node:vm');
