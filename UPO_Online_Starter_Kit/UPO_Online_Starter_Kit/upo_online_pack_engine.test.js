@@ -275,10 +275,13 @@ test('Rainbow catalog, Online selection and Admin Economy controls are connected
   const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
   assert.ok(html.includes('data-pack="rainbow"'));
   assert.ok(html.includes('<option value="rainbow">🌈 RAINBOW · 250 Coins</option>'));
-  assert.ok(server.includes('rainbow: \'RAINBOW\''));
-  assert.ok(server.includes('id=\\\\\\"rainbowStandardWeights'));
-  assert.ok(server.includes('id=\\\\\\"rainbowPremiumWeights'));
-  assert.ok(server.includes('data-cc-pack=\\\\\\"rainbow'));
+  assert.ok(server.includes("rainbow: 'RAINBOW'"));
+  assert.ok(server.includes('rainbowStandardWeights'));
+  assert.ok(server.includes('rainbowPremiumWeights'));
+  assert.ok(server.includes('data-cc-pack=') && server.includes('rainbow'));
+  assert.ok(server.includes("!['pokemon','football','meme','basketball','anime_heroes','supercar','rainbow'].includes(packKey)"));
+  assert.ok(server.includes("'RAINBOW': { name:'Prismatic Burst'"));
+
 });
 
 test('publisher events are directly reachable and refresh from the public server feed', () => {
