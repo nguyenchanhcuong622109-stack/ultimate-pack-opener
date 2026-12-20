@@ -10,7 +10,7 @@ SET revision = revision + 1,
     updated_at = now(),
     pack_prices = CASE
       WHEN coalesce(pack_prices, '{}'::jsonb) ? 'rainbow' THEN pack_prices
-      ELSE jsonb_set(coalesce(pack_prices, '{}'::jsonb), '{rainbow}', '250'::jsonb, true)
+      ELSE jsonb_set(coalesce(pack_prices, '{}'::jsonb), '{rainbow}', '500'::jsonb, true)
     END;
 
 ALTER TABLE public.upo_custom_cards
