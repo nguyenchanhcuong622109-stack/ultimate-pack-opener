@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 
 const PACK_KEYS = new Set(['pokemon', 'football', 'meme', 'basketball', 'anime_heroes', 'supercar', 'rainbow']);
 const RARITY_ORDER = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Divine', 'Secret', 'Celestival', 'Transcendent', 'Limited'];
+const RAINBOW_LUCK_MULTIPLIER = 4;
 // These are the live UPO 13.1.x game weights. The older JSON metadata has a stale
 // Premium Limited value, so the engine intentionally follows the current game UI constants.
 const STANDARD_WEIGHTS = [
@@ -222,9 +223,17 @@ function createPackEngine(options = {}) {
         configuredWeights.reduce((total, entry) => total + entry[1], 0) <= 0) {
       throw new RangeError('Invalid economy rarity weights.');
     }
+    // Rainbow x4 Luck boosts rarity tiers above Common only. Weighted selection
+    // normalizes these relative weights; POWER, variants, price and other packs are unchanged.
+    const effectiveWeights = packKey === 'rainbow'
+      ? configuredWeights.map(([rarity, weight]) => [
+          rarity,
+          rarity === 'Common' ? weight : weight * RAINBOW_LUCK_MULTIPLIER
+        ])
+      : configuredWeights;
     const items = [];
     for (let index = 0; index < packCount * 10; index += 1) {
-      const card = drawOne(packKey, premium, pity, configuredWeights, request.customCards);
+      const card = drawOne(packKey, premium, pity, effectiveWeights, request.customCards);
       const rarityIndex = RARITY_ORDER.indexOf(card.rarity);
       pity.legendary = rarityIndex >= RARITY_ORDER.indexOf('Legendary') ? 0 : pity.legendary + 1;
       pity.mythic = rarityIndex >= RARITY_ORDER.indexOf('Mythic') ? 0 : pity.mythic + 1;
