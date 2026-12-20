@@ -387,8 +387,7 @@ async function persistTournament(t, rollbackState = null) {
     } else if (TOURNAMENT_STORAGE_MODE !== 'local') {
       throw Object.assign(new Error('Kho lưu trữ Tournament chưa sẵn sàng. Thử lại sau.'), { status: 503 });
     }
-    // Keep a best-effort local mirror for local development; Supabase is authoritative on Render.
-    saveTournaments();
+    if (TOURNAMENT_STORAGE_MODE === 'local') saveTournaments();
   } catch (error) {
     if (rollbackState) tournaments.set(t.code, rollbackState);
     else tournaments.delete(t.code);
@@ -579,7 +578,6 @@ async function initializeTournamentStorage() {
     }
 
     TOURNAMENT_STORAGE_MODE = 'supabase';
-    saveTournaments();
     console.log('[UPO Tournament] Loaded ' + tournaments.size + ' durable tournaments from Supabase (' + UPO_ENVIRONMENT + ').');
     return true;
   } catch (error) {
