@@ -62,6 +62,24 @@
  </form>
  <div id="upoSeasonStatus" class="status"></div><div id="upoSeasonList"></div>
 </section>
+<style>
+ .upo-playstyle-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px;margin-top:12px}
+ .upo-playstyle-card{background:#101a30;border:1px solid #405779;border-radius:12px;padding:13px;min-width:0}
+ .upo-playstyle-card h3{margin:0 0 8px;font-size:16px}
+ .upo-playstyle-card .muted{margin:0 0 10px}
+ .upo-playstyle-card textarea{width:100%;min-height:72px;resize:vertical}
+ .upo-playstyle-toggle{display:flex;align-items:center;gap:8px;margin:8px 0 12px}
+ .upo-playstyle-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+ .upo-playstyle-stats label{display:flex;flex-direction:column;gap:4px;font-size:12px}
+ .upo-playstyle-stats input{width:100%;min-width:0}
+ .upo-playstyle-threshold{font-size:12px;color:#b8c9e8;margin:6px 0 10px}
+</style>
+<section id="playstyleManagerPanel" class="panel anchorPanel">
+ <h2>🎮 Playstyle Manager</h2>
+ <p class="muted">Quản lý 6 phong cách chiến đấu. Mỗi thẻ chỉ nhận hiệu ứng khi POWER riêng của thẻ đạt từ 400 trở lên. Ngưỡng 400 được khóa cố định; cấu hình tại đây hiện chỉ lưu thiết lập, chưa tự thay đổi kết quả trận đấu.</p>
+ <div id="upoPlaystyleStatus" class="status"></div>
+ <div id="upoPlaystyleGrid" class="upo-playstyle-grid">Đang tải cấu hình Playstyle…</div>
+</section>
 <script>
 (function(){
  const $=id=>document.getElementById(id),tokenKey='upo_admin_access_token';
@@ -79,6 +97,53 @@
  const localInput=value=>value?new Date(value).toLocaleString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).slice(0,16).replace(' ','T'):'';
  const iso=id=>{const value=$(id).value;return value?new Date(value+':00+07:00').toISOString():null;};
  const rewardText=r=>{const parts=[];if(Number(r&&r.coins))parts.push(fmt(r.coins)+' Coins');if(Number(r&&r.diamonds))parts.push(fmt(r.diamonds)+' Diamonds');if(Number(r&&r.premium_tickets))parts.push(fmt(r.premium_tickets)+' Premium Tickets');return parts.join(' · ')||'Chưa có thưởng';};
+ const playstyleStats=[['attack','Tấn công'],['defense','Phòng thủ'],['speed','Tốc độ'],['control','Kiểm soát'],['synergy','Đồng bộ']];
+ function renderPlaystyles(rows){
+  const host=$('upoPlaystyleGrid');if(!host)return;host.replaceChildren();
+  (rows||[]).forEach(row=>{
+   const card=document.createElement('article');card.className='upo-playstyle-card';
+   const title=document.createElement('h3');title.textContent=row.title||row.playstyle_key;
+   const toggleLabel=document.createElement('label');toggleLabel.className='upo-playstyle-toggle';
+   const enabled=document.createElement('input');enabled.type='checkbox';enabled.checked=!!row.is_enabled;
+   const enabledText=document.createElement('span');enabledText.textContent='Cho phép sử dụng Playstyle này';
+   toggleLabel.append(enabled,enabledText);
+   const descriptionLabel=document.createElement('label');descriptionLabel.textContent='Mô tả';
+   const description=document.createElement('textarea');description.maxLength=300;description.value=row.description||'';
+   descriptionLabel.appendChild(description);
+   const threshold=document.createElement('div');threshold.className='upo-playstyle-threshold';
+   threshold.textContent='Điều kiện cố định: từng thẻ POWER ≥ '+Number(row.min_card_power||400)+' · không chỉnh sửa tại Admin.';
+   const statTitle=document.createElement('strong');statTitle.textContent='Điều chỉnh chỉ số (%)';
+   const stats=document.createElement('div');stats.className='upo-playstyle-stats';
+   playstyleStats.forEach(([key,label])=>{
+    const field=document.createElement('label');field.textContent=label;
+    const input=document.createElement('input');input.type='number';input.min='-25';input.max='25';input.step='1';
+    input.value=String(Number(row.stat_modifiers&&row.stat_modifiers[key]||0));input.dataset.stat=key;
+    field.appendChild(input);stats.appendChild(field);
+   });
+   const save=document.createElement('button');save.type='button';save.textContent='Lưu Playstyle';
+   save.addEventListener('click',async()=>{
+    save.disabled=true;
+    try{
+     const modifiers={};
+     stats.querySelectorAll('[data-stat]').forEach(input=>{const value=Number(input.value);if(value!==0)modifiers[input.dataset.stat]=value;});
+     if(!Object.keys(modifiers).length||Object.values(modifiers).some(value=>!Number.isInteger(value)||value < -25||value > 25)){
+      throw new Error('Cần ít nhất một chỉ số tăng; các giá trị phải là số nguyên từ -25% đến +25%.');
+     }
+     await api('/api/admin/playstyles/'+encodeURIComponent(row.playstyle_key),{
+      method:'PATCH',body:JSON.stringify({is_enabled:enabled.checked,description:description.value,stat_modifiers:modifiers})
+     });
+     show('upoPlaystyleStatus','Đã lưu '+(row.title||row.playstyle_key)+'.');
+     await loadPlaystyles();
+    }catch(error){show('upoPlaystyleStatus',error.message,true);save.disabled=false;}
+   });
+   card.append(title,toggleLabel,descriptionLabel,threshold,statTitle,stats,save);host.appendChild(card);
+  });
+  if(!host.children.length)host.textContent='Chưa có cấu hình Playstyle. Hãy kiểm tra migration.';
+ }
+ async function loadPlaystyles(){
+  const data=await api('/api/admin/playstyles');renderPlaystyles(data.items||[]);
+  show('upoPlaystyleStatus','Đã tải '+(data.items||[]).length+' Playstyle cho môi trường '+String(data.environment||'').toUpperCase()+'.');
+ }
  const activityName=k=>({daily_login:'Đăng nhập',evolve_card:'Tiến hóa thẻ Online',event_claim:'Nhận sự kiện'}[k]||k);
  const cadenceName=k=>({daily:'Hằng ngày',weekly:'Hằng tuần',season:'Theo Season',one_time:'Một lần'}[k]||k);
  function renderSelects(){
@@ -142,7 +207,7 @@
   $('upoFeatureTrading').checked=f.trading!==false;$('upoFeatureTournaments').checked=f.tournaments!==false;
   show('upoControlsStatus','Đã tải cấu hình '+String(c.environment||'').toUpperCase()+'.');
  }
- async function loadAll(){if(loaded)return;try{await Promise.all([loadSeasons(),loadMissions(),loadControls()]);loaded=true;show('upoMissionStatus','Operations Center đã kết nối máy chủ.');}catch(e){show('upoMissionStatus',e.message,true);show('upoSeasonStatus',e.message,true);}}
+ async function loadAll(){if(loaded)return;try{await Promise.all([loadSeasons(),loadMissions(),loadControls(),loadPlaystyles().catch(e=>show('upoPlaystyleStatus',e.message,true))]);loaded=true;show('upoMissionStatus','Operations Center đã kết nối máy chủ.');}catch(e){show('upoMissionStatus',e.message,true);show('upoSeasonStatus',e.message,true);}}
  async function refreshAll(){loaded=false;await loadAll();}
  function wire(){
   $('upoSeasonForm').addEventListener('submit',async e=>{
