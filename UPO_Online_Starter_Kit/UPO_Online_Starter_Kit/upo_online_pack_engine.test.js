@@ -245,6 +245,7 @@ test('main game pack opening consumes the public Admin Economy configuration', (
   assert.ok(!html.includes('rainbow_standard_weights'));
   assert.ok(!html.includes('rainbow_premium_weights'));
   assert.ok(html.includes('RAINBOW_FIXED_BUNDLE'));
+  assert.ok(html.includes("if(packKey==='rainbow')throw new Error('Rainbow must be granted through its fixed bundle manifest.')"));
   assert.ok(html.includes("const GAME_ECONOMY_PACK_KEYS=['pokemon','football','meme','basketball','anime_heroes','supercar','rainbow']"));
   assert.ok(!html.includes('x4 LUCK'));
   assert.ok(html.includes('DATA[key].cost=prices[key]'));
