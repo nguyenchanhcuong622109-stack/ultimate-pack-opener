@@ -379,7 +379,22 @@ function tournamentMatchForReport(t, matchId) {
   }
   return null;
 }
-function persistTournament(t) { t.updatedAt = Date.now(); saveTournaments(); }
+async function persistTournament(t, rollbackState = null) {
+  t.updatedAt = Date.now();
+  try {
+    if (TOURNAMENT_STORAGE_MODE === 'supabase') {
+      await upsertTournamentRow(t);
+    } else if (TOURNAMENT_STORAGE_MODE !== 'local') {
+      throw Object.assign(new Error('Kho lưu trữ Tournament chưa sẵn sàng. Thử lại sau.'), { status: 503 });
+    }
+    // Keep a best-effort local mirror for local development; Supabase is authoritative on Render.
+    saveTournaments();
+  } catch (error) {
+    if (rollbackState) tournaments.set(t.code, rollbackState);
+    else tournaments.delete(t.code);
+    throw error;
+  }
+}
 loadTournaments();
 
 // Supabase configuration is server-only. Never expose SUPABASE_SECRET_KEY to the browser.
@@ -501,6 +516,80 @@ async function supabaseRestRequest(resource, query = {}, options = {}) {
   }
   return data;
 }
+
+let TOURNAMENT_STORAGE_MODE = 'starting';
+
+async function upsertTournamentRow(tournament) {
+  return supabaseRestRequest('upo_tournaments', {
+    on_conflict: 'environment,code'
+  }, {
+    method: 'POST',
+    prefer: 'resolution=merge-duplicates,return=minimal',
+    body: {
+      environment: UPO_ENVIRONMENT,
+      code: tournament.code,
+      tournament_data: tournament,
+      updated_at: new Date(Number(tournament.updatedAt) || Date.now()).toISOString()
+    }
+  });
+}
+
+async function initializeTournamentStorage() {
+  if (!isSupabaseConfigured()) {
+    TOURNAMENT_STORAGE_MODE = 'local';
+    console.warn('[UPO Tournament] Supabase is not configured; using local file storage for development.');
+    return true;
+  }
+
+  const localRecords = [...tournaments.values()].map(item => JSON.parse(JSON.stringify(item)));
+  try {
+    const rows = await supabaseRestRequest('upo_tournaments', {
+      select: 'code,tournament_data,updated_at',
+      environment: 'eq.' + UPO_ENVIRONMENT,
+      order: 'updated_at.asc',
+      limit: '200'
+    });
+
+    const remoteByCode = new Map();
+    for (const row of (rows || [])) {
+      const data = row && row.tournament_data;
+      const code = String(row && row.code || '').toUpperCase();
+      if (!/^[A-Z0-9]{6}$/.test(code) || !data || typeof data !== 'object' ||
+          Array.isArray(data) || data.code !== code || !Array.isArray(data.entrants) ||
+          !Array.isArray(data.teams)) continue;
+      remoteByCode.set(code, row);
+    }
+
+    tournaments.clear();
+    for (const [code, row] of remoteByCode) tournaments.set(code, row.tournament_data);
+
+    // Import any legacy file records that are newer than the durable database copy.
+    for (const local of localRecords) {
+      if (!local || !/^[A-Z0-9]{6}$/.test(String(local.code || '')) ||
+          !Array.isArray(local.entrants) || !Array.isArray(local.teams)) continue;
+      const remote = remoteByCode.get(local.code);
+      const localUpdated = Number(local.updatedAt) || Number(local.createdAt) || 0;
+      const remoteUpdated = remote
+        ? (Number(remote.tournament_data.updatedAt) || Date.parse(remote.updated_at) || 0)
+        : 0;
+      if (!remote || localUpdated > remoteUpdated) {
+        tournaments.set(local.code, local);
+        await upsertTournamentRow(local);
+      }
+    }
+
+    TOURNAMENT_STORAGE_MODE = 'supabase';
+    saveTournaments();
+    console.log('[UPO Tournament] Loaded ' + tournaments.size + ' durable tournaments from Supabase (' + UPO_ENVIRONMENT + ').');
+    return true;
+  } catch (error) {
+    TOURNAMENT_STORAGE_MODE = 'unavailable';
+    console.error('[UPO Tournament] Durable storage unavailable; tournament routes are disabled:', error.message);
+    return false;
+  }
+}
+
+const TOURNAMENTS_READY = initializeTournamentStorage();
 
 
 // Player RPCs execute with the player's own JWT so auth.uid() is the real player,
@@ -963,6 +1052,11 @@ const server = http.createServer(async (req, res) => {
   let url;
   try { url = new URL(req.url, `http://${req.headers.host || 'localhost'}`); }
   catch { return json(res, 400, { error: 'Đường dẫn không hợp lệ.' }); }
+
+  if ((url.pathname === '/api/tournaments' || url.pathname.startsWith('/api/tournaments/')) &&
+      !(await TOURNAMENTS_READY)) {
+    return json(res, 503, { error: 'Kho lưu trữ giải đấu chưa sẵn sàng; thao tác chưa được thực hiện. Hãy thử lại sau.' });
+  }
 
   // Basic crawl metadata for the public preview deployment.
   if (req.method === 'GET' && url.pathname === '/robots.txt') {
@@ -2465,7 +2559,8 @@ const server = http.createServer(async (req, res) => {
       const team = { id:crypto.randomBytes(8).toString('hex'), name:cleanText(body.teamName, 24, `${hostName} Team`), inviteCode:makeInviteCode(tournament), memberIds:[hostEntrantId] };
       entrant.teamId = team.id; tournament.teams.push(team); teamInviteCode = team.inviteCode;
     }
-    tournaments.set(code, tournament); persistTournament(tournament);
+    tournaments.set(code, tournament);
+    await persistTournament(tournament);
     return json(res, 201, { ok:true, code, token:hostToken, teamInviteCode, state:tournamentView(tournament, hostToken) });
   }
 
@@ -2476,6 +2571,7 @@ const server = http.createServer(async (req, res) => {
     if (!tournament) return json(res, 404, { error: 'Không tìm thấy giải đấu.' });
     if (tournament.status !== 'registration') return json(res, 409, { error: 'Giải đã khóa đăng ký hoặc bắt đầu.' });
     if (tournament.entrants.length >= tournament.capacity) return json(res, 409, { error: 'Giải đã đủ 16 người.' });
+    const previousTournamentState = JSON.parse(JSON.stringify(tournament));
     const body = await readBody(req);
     const token = crypto.randomBytes(32).toString('hex');
     const id = crypto.randomBytes(8).toString('hex');
@@ -2497,7 +2593,7 @@ const server = http.createServer(async (req, res) => {
         entrant.teamId = team.id; tournament.teams.push(team); teamInviteCode = team.inviteCode;
       }
     }
-    tournament.entrants.push(entrant); persistTournament(tournament);
+    tournament.entrants.push(entrant); await persistTournament(tournament, previousTournamentState);
     return json(res, 201, { ok:true, code:tournament.code, token, teamInviteCode, state:tournamentView(tournament, token) });
   }
 
@@ -2519,7 +2615,8 @@ const server = http.createServer(async (req, res) => {
     if (tournament.status !== 'registration') return json(res, 409, { error: 'Giải đã bắt đầu hoặc kết thúc.' });
     if (tournament.entrants.length < 2) return json(res, 409, { error: 'Cần ít nhất 2 người tham gia.' });
     if (tournament.format === 'duo' && (tournament.teams.length < 2 || tournament.teams.some(team => team.memberIds.length !== 2))) return json(res, 409, { error: 'Mỗi đội phải đủ 2 thành viên và cần ít nhất 2 đội.' });
-    buildTournamentBracket(tournament); persistTournament(tournament);
+    const previousTournamentState = JSON.parse(JSON.stringify(tournament));
+    buildTournamentBracket(tournament); await persistTournament(tournament, previousTournamentState);
     return json(res, 200, tournamentView(tournament, body.hostToken));
   }
 
@@ -2545,6 +2642,7 @@ const server = http.createServer(async (req, res) => {
     const winnerSide = Number(body.winnerSide);
     if (![0,1].includes(winnerSide)) return json(res, 400, { error: 'Chọn bên thắng hợp lệ.' });
     if (match.reports[sideIndex] !== null) return json(res, 409, { error: 'Bên của bạn đã gửi xác nhận.' });
+    const previousTournamentState = JSON.parse(JSON.stringify(tournament));
     match.reports[sideIndex] = winnerSide;
     if (match.reports[0] !== null && match.reports[1] !== null) {
       if (match.reports[0] === match.reports[1]) {
@@ -2555,7 +2653,7 @@ const server = http.createServer(async (req, res) => {
     } else match.status = 'reporting';
     tournament.logs = tournament.logs || [];
     tournament.logs.push({ at:Date.now(), message:`${entrant.name} đã gửi xác nhận kết quả trận ${match.id}.` });
-    propagateTournament(tournament); persistTournament(tournament);
+    propagateTournament(tournament); await persistTournament(tournament, previousTournamentState);
     return json(res, 200, tournamentView(tournament, body.token));
   }
 
@@ -2569,8 +2667,9 @@ const server = http.createServer(async (req, res) => {
     if (!match || match.status !== 'disputed') return json(res, 409, { error: 'Trận không ở trạng thái tranh chấp.' });
     const winnerSide = Number(body.winnerSide);
     if (![0,1].includes(winnerSide) || !match.sides[winnerSide]) return json(res, 400, { error: 'Chọn bên thắng hợp lệ.' });
+    const previousTournamentState = JSON.parse(JSON.stringify(tournament));
     match.status = 'complete'; match.winnerId = match.sides[winnerSide]; match.resolvedByHost = true; match.confirmedAt = Date.now();
-    propagateTournament(tournament); persistTournament(tournament);
+    propagateTournament(tournament); await persistTournament(tournament, previousTournamentState);
     return json(res, 200, tournamentView(tournament, body.hostToken));
   }
 
