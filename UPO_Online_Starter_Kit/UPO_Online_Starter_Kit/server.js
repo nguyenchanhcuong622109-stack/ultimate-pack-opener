@@ -575,7 +575,7 @@ function adminRewards(input, selectedCardId = '', allowEmpty = false) {
   if (selectedCardId) {
     const cardId = cleanText(selectedCardId, 16).toUpperCase();
     const card = ADMIN_CARD_CATALOG.get(cardId);
-    if (!card) throw Object.assign(new Error('Không tìm thấy thẻ trong danh mục UPO 396 thẻ.'), { status: 400 });
+    if (!card) throw Object.assign(new Error('Không tìm thấy thẻ trong danh mục UPO 462 thẻ.'), { status: 400 });
     const ranges = {
       Common:[50,79], Uncommon:[80,119], Rare:[120,159], Epic:[160,199],
       Legendary:[200,239], Mythic:[240,279], Divine:[280,319],
@@ -2071,9 +2071,9 @@ const server = http.createServer(async (req, res) => {
         if (!uuidPattern.test(idempotencyKey)) {
           return json(res, 400, { error: 'Thiếu mã giao dịch mở pack hợp lệ. Hãy gửi idempotency_key dạng UUID.' });
         }
-        if (!['pokemon','football','meme','basketball','anime_heroes','supercar'].includes(packKey) ||
+        if (!['pokemon','football','meme','basketball','anime_heroes','supercar','rainbow'].includes(packKey) ||
             !Number.isInteger(packCount) || ![1,5,10].includes(packCount)) {
-          return json(res, 400, { error: 'Chỉ hỗ trợ 6 pack hiện có và số lượng ×1, ×5 hoặc ×10.' });
+          return json(res, 400, { error: 'Chỉ hỗ trợ 7 pack hiện có và số lượng ×1, ×5 hoặc ×10.' });
         }
         if (usePremiumTicket && (!premium || packCount !== 1)) {
           return json(res, 400, { error: 'Vé Premium chỉ dùng cho một Premium Pack ×1.' });
@@ -2216,7 +2216,7 @@ const server = http.createServer(async (req, res) => {
             (receipt.source_type === 'redeem_code' ? 'redeem' :
               (receipt.source_type === 'admin_card' ? 'admin' : ''));
           if (!obtainedVia || !/^[A-Z]{3}-[0-9]{3}$/.test(cardId) ||
-              !/^(pokemon|football|meme|basketball|anime_heroes|supercar)$/.test(packKey) ||
+              !/^(pokemon|football|meme|basketball|anime_heroes|supercar|rainbow)$/.test(packKey) ||
               !RARITIES.includes(rarity) || !Number.isInteger(power) || power < 0 || power > 600 ||
               !Number.isInteger(starLevel) || starLevel < 1 || starLevel > 10) continue;
           rows.push({
@@ -2669,7 +2669,7 @@ const server = http.createServer(async (req, res) => {
       const packSkills = {
         'POKÉMON': { name:'Elemental Surge', bonus:4 }, 'FOOTBALL': { name:'Clutch Finish', bonus:5, heal:2 },
         'MEME': { name:'Chaos Guard', shield:4 }, 'BASKETBALL': { name:'Slam Dunk', bonus:4 },
-        'ANIME HEROES': { name:'Awakening Pulse', bonus:4, heal:2 }, 'SUPERCAR': { name:'Nitro Drive', bonus:5 }
+        'ANIME HEROES': { name:'Awakening Pulse', bonus:4, heal:2 }, 'SUPERCAR': { name:'Nitro Drive', bonus:5 }, 'RAINBOW': { name:'Prismatic Burst', bonus:5 }
       };
       const packSkill = packSkills[String(card.pack || '').toUpperCase()] || { name:'Signature Skill', bonus:0 };
       const starLevel = Math.max(1, Math.min(10, Number(card.starLevel) || 1));
@@ -2822,7 +2822,7 @@ const server = http.createServer(async (req, res) => {
       const packSkills = {
         'POKÉMON': { name:'Elemental Surge', bonus:12 }, 'FOOTBALL': { name:'Clutch Finish', bonus:18 },
         'MEME': { name:'Chaos Guard', bonus:14 }, 'BASKETBALL': { name:'Slam Dunk', bonus:20 },
-        'ANIME HEROES': { name:'Awakening Pulse', bonus:16, heal:6 }, 'SUPERCAR': { name:'Nitro Drive', bonus:22 }
+        'ANIME HEROES': { name:'Awakening Pulse', bonus:16, heal:6 }, 'SUPERCAR': { name:'Nitro Drive', bonus:22 }, 'RAINBOW': { name:'Prismatic Burst', bonus:20 }
       };
       const packSkill = packSkills[String(card.pack || '').toUpperCase()] || { name:'Signature Skill', bonus:0 };
       const raritySkills = {
@@ -2906,7 +2906,7 @@ server.listen(PORT, HOST, () => {
   console.log('\nWi-Fi: PC và điện thoại mở cùng địa chỉ LAN ở trên.');
   console.log('Riêng tư: mời bằng mã. Công khai: người trong cùng LAN thấy phòng trong danh sách.');
   console.log('PvP 1v1 + Co-op PvE 2–4 người + Tournament Solo/Duo tối đa 16 người + Player Trading LAN 1v1.');
-  console.log('UPO 13.1.3: Compact UI / Mobile Revolution; 6 pack / 396 thẻ; Weekend Gift Center, CUOITUANVUIVE Redeem Code and one-time Premium Ticket; Smart Card Search, Collection Album 2.0, Boss Mastery and Card Showcase; 11 bậc hiếm; Evolution 10★; Card Flip 2.0; Legendary+ Celebration; Pack Shop; 5 Solo Bosses / 6 Co-op Bosses; PvP, Co-op, Trading, Tournament; POWER 600.');
+  console.log('UPO 13.1.3: Compact UI / Mobile Revolution; 7 pack / 462 thẻ; Weekend Gift Center, CUOITUANVUIVE Redeem Code and one-time Premium Ticket; Smart Card Search, Collection Album 2.0, Boss Mastery and Card Showcase; 11 bậc hiếm; Evolution 10★; Card Flip 2.0; Legendary+ Celebration; Pack Shop; 5 Solo Bosses / 6 Co-op Bosses; PvP, Co-op, Trading, Tournament; POWER 600.');
   console.log('Tournament lưu trong tournaments.v10.json; giữ cửa sổ này mở trong khi chơi.');
   console.log('Chỉ dùng Wi-Fi tin cậy; không bật port forwarding hoặc chia sẻ server ra Internet.\n');
 });
