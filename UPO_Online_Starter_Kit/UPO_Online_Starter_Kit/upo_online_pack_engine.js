@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const PACK_KEYS = new Set(['pokemon', 'football', 'meme', 'basketball', 'anime_heroes', 'supercar']);
+const PACK_KEYS = new Set(['pokemon', 'football', 'meme', 'basketball', 'anime_heroes', 'supercar', 'rainbow']);
 const RARITY_ORDER = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Divine', 'Secret', 'Celestival', 'Transcendent', 'Limited'];
 // These are the live UPO 13.1.x game weights. The older JSON metadata has a stale
 // Premium Limited value, so the engine intentionally follows the current game UI constants.
@@ -211,7 +211,9 @@ function createPackEngine(options = {}) {
       mythic: intInRange(request.pityMythic ?? 0, 0, 99, 'Mythic pity')
     };
     const economy = request.economy && typeof request.economy === 'object' ? request.economy : {};
-    const weightObject = premium ? economy.premium_weights : economy.standard_weights;
+    const weightObject = packKey === 'rainbow'
+      ? (premium ? economy.rainbow_premium_weights : economy.rainbow_standard_weights)
+      : (premium ? economy.premium_weights : economy.standard_weights);
     const fallbackWeights = premium ? PREMIUM_WEIGHTS : STANDARD_WEIGHTS;
     const configuredWeights = weightObject && typeof weightObject === 'object'
       ? RARITY_ORDER.map((rarity) => [rarity, Number(weightObject[rarity])])
