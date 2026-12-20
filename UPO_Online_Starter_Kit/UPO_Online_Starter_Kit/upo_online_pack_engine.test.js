@@ -8,18 +8,18 @@ const { createPackEngine } = require('./upo_online_pack_engine');
 
 const databasePath = path.join(__dirname, 'upo11_card_database.json');
 
-test('loads the complete six-pack catalog without changing the source database', () => {
+test('loads the complete seven-pack catalog without changing the source database', () => {
   const engine = createPackEngine({ databasePath, randomInt: (min) => min });
-  assert.equal(engine.packs.length, 6);
-  assert.equal(engine.totalCards, 396);
+  assert.equal(engine.packs.length, 7);
+  assert.equal(engine.totalCards, 462);
   assert.deepEqual(engine.packs.map((pack) => pack.key).sort(), [
-    'anime_heroes', 'basketball', 'football', 'meme', 'pokemon', 'supercar'
+    'anime_heroes', 'basketball', 'football', 'meme', 'pokemon', 'rainbow', 'supercar'
   ]);
 });
 
-test('opens ten server-generated cards for every supported pack', () => {
+test('opens ten server-generated cards for every supported pack including Rainbow', () => {
   const engine = createPackEngine({ databasePath, randomInt: (min) => min });
-  for (const packKey of ['pokemon', 'football', 'meme', 'basketball', 'anime_heroes', 'supercar']) {
+  for (const packKey of ['pokemon', 'football', 'meme', 'basketball', 'anime_heroes', 'supercar', 'rainbow']) {
     const result = engine.open({
       packKey, premium: false, packCount: 1,
       pityLegendary: 0, pityMythic: 0
@@ -35,6 +35,26 @@ test('opens ten server-generated cards for every supported pack', () => {
       assert.ok(['Normal', 'Foil', 'Holographic', 'Animated', 'Aurora', 'Glitch'].includes(card.variant));
     }
   }
+});
+
+test('applies Rainbow-only custom-card rules without leaking into other packs', () => {
+  const engine = createPackEngine({ databasePath, randomInt: (min) => min });
+  const customCards = [{
+    card_id: 'CUS-007', name: 'Prismatic Admin Card', emoji: '🌈',
+    rarity: 'Common', power: 579, pack_key: 'rainbow',
+    drop_weight: 100, version: 1, is_active: true
+  }];
+  const rainbow = engine.open({
+    packKey: 'rainbow', premium: false, packCount: 1,
+    pityLegendary: 0, pityMythic: 0, customCards
+  });
+  assert.ok(rainbow.items.every((card) => card.cardId === 'CUS-007' && card.packKey === 'rainbow'));
+  assert.ok(rainbow.items.every((card) => card.power === 579 && card.isCustomCard === true));
+  const pokemon = engine.open({
+    packKey: 'pokemon', premium: false, packCount: 1,
+    pityLegendary: 0, pityMythic: 0, customCards
+  });
+  assert.ok(pokemon.items.every((card) => card.cardId !== 'CUS-007'));
 });
 
 test('uses Admin custom-card POWER and configured per-pack drop probability', () => {
@@ -135,7 +155,7 @@ test('catalog has pack-local Limited cards and six-tier card finishes', () => {
 test('uses Admin-controlled Online economy prices, Premium multiplier and drop weights', () => {
   const engine = createPackEngine({ databasePath, randomInt: (min) => min });
   const economy = {
-    pack_prices: { pokemon: 222, football: 150, meme: 75, basketball: 125, anime_heroes: 188, supercar: 188 },
+    pack_prices: { pokemon: 222, football: 150, meme: 75, basketball: 125, anime_heroes: 188, supercar: 188, rainbow: 333 },
     premium_multiplier: 3,
     premium_discount_5: 0.10,
     premium_discount_10: 0.20,
@@ -158,6 +178,43 @@ test('uses Admin-controlled Online economy prices, Premium multiplier and drop w
   assert.equal(premium10.coinsCost, 5328);
   assert.ok(standard.items.every((card) => card.rarity === 'Mythic'));
   assert.ok(premium1.items.every((card) => card.rarity === 'Mythic'));
+});
+
+test('uses separate Rainbow Standard and Premium drop rates and Admin price', () => {
+  const engine = createPackEngine({ databasePath, randomInt: (min) => min });
+  const weights = (rarity) => ({
+    Common: 0, Uncommon: 0, Rare: 0, Epic: 0, Legendary: 0,
+    Mythic: 0, Divine: 0, Secret: 0, Celestival: 0, Transcendent: 0, Limited: 0,
+    [rarity]: 100
+  });
+  const economy = {
+    pack_prices: { rainbow: 333, pokemon: 222 },
+    premium_multiplier: 3,
+    premium_discount_5: 0.10,
+    premium_discount_10: 0.20,
+    standard_weights: weights('Common'),
+    premium_weights: weights('Common'),
+    rainbow_standard_weights: weights('Mythic'),
+    rainbow_premium_weights: weights('Secret')
+  };
+  const rainbowStandard = engine.open({
+    packKey: 'rainbow', premium: false, packCount: 1,
+    pityLegendary: 0, pityMythic: 0, economy
+  });
+  const rainbowPremium = engine.open({
+    packKey: 'rainbow', premium: true, packCount: 1,
+    pityLegendary: 0, pityMythic: 0, economy
+  });
+  const legacyStandard = engine.open({
+    packKey: 'pokemon', premium: false, packCount: 1,
+    pityLegendary: 0, pityMythic: 0, economy
+  });
+  assert.equal(rainbowStandard.coinsCost, 333);
+  assert.equal(rainbowPremium.coinsCost, 999);
+  assert.ok(rainbowStandard.items.every((card) => card.rarity === 'Mythic'));
+  assert.ok(rainbowPremium.items.every((card) => card.rarity === 'Secret'));
+  assert.equal(legacyStandard.coinsCost, 222);
+  assert.ok(legacyStandard.items.every((card) => card.rarity === 'Common'));
 });
 
 test('rejects unsupported pack counts and unknown pack names', () => {
@@ -188,8 +245,12 @@ test('main game pack opening consumes the public Admin Economy configuration', (
   assert.ok(server.includes("url.pathname === '/api/game/economy'"));
   assert.ok(server.includes('premium_discount_5: economy.premium_discount_5'));
   assert.ok(server.includes('standard_weights: economy.standard_weights'));
+  assert.ok(server.includes('rainbow_standard_weights: economy.rainbow_standard_weights'));
+  assert.ok(server.includes('rainbow_premium_weights: economy.rainbow_premium_weights'));
   assert.ok(html.includes('function applyServerGameEconomy(config)'));
   assert.ok(html.includes('WEIGHTS=standard;PREMIUM_WEIGHTS=premium;'));
+  assert.ok(html.includes('rainbow_standard_weights:Object.fromEntries(rainbowStandard)'));
+  assert.ok(html.includes("const GAME_ECONOMY_PACK_KEYS=['pokemon','football','meme','basketball','anime_heroes','supercar','rainbow']"));
   assert.ok(html.includes('DATA[key].cost=prices[key]'));
   assert.ok(html.includes('function adminPremiumDiscount(count)'));
   assert.ok(html.includes('economyReady=false'));
@@ -202,6 +263,22 @@ test('Home Standard pack selector labels update from the live Admin Economy valu
   assert.ok(html.includes("label.textContent=money(pack.cost)+' xu · '+pack.cards.length+' thẻ · STANDARD'"));
   assert.ok(html.includes('updateStandardPackEconomyUI();'));
   assert.ok(html.includes('updateStandardPackEconomyUI(key);'));
+});
+
+test('Rainbow catalog, Online selection and Admin Economy controls are connected', () => {
+  const database = JSON.parse(fs.readFileSync(databasePath, 'utf8'));
+  const rainbow = database.cards.filter((card) => card.pack_key === 'rainbow');
+  assert.equal(rainbow.length, 66);
+  assert.equal(rainbow.filter((card) => card.rarity === 'Limited').length, 2);
+  assert.deepEqual(rainbow.map((card) => card.card_id), Array.from({ length: 66 }, (_, i) => 'RNB-' + String(i + 1).padStart(3, '0')));
+  const html = fs.readFileSync(path.join(__dirname, 'ultimate_pack_opener.html'), 'utf8');
+  const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+  assert.ok(html.includes('data-pack="rainbow"'));
+  assert.ok(html.includes('<option value="rainbow">🌈 RAINBOW · 250 Coins</option>'));
+  assert.ok(server.includes('rainbow: \'RAINBOW\''));
+  assert.ok(server.includes('id=\\\\\\"rainbowStandardWeights'));
+  assert.ok(server.includes('id=\\\\\\"rainbowPremiumWeights'));
+  assert.ok(server.includes('data-cc-pack=\\\\\\"rainbow'));
 });
 
 test('publisher events are directly reachable and refresh from the public server feed', () => {
