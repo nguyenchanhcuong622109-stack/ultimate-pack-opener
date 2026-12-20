@@ -9,6 +9,7 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { createPackEngine } = require('./upo_online_pack_engine');
+const { makeOperations } = require('./upo_admin_operations');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = '0.0.0.0';
@@ -954,6 +955,11 @@ async function getCustomCardById(id) {
   return (rows || [])[0] || null;
 }
 
+const adminOperations = makeOperations({
+  json, adminJson, adminAudit, supabaseRestRequest, authenticatedSupabaseUser,
+  readBody, cleanText, adminDate, environment: UPO_ENVIRONMENT
+});
+
 const server = http.createServer(async (req, res) => {
   try {
   // Serve the game from this server's own URL. Block cross-origin browser requests;
@@ -976,6 +982,9 @@ const server = http.createServer(async (req, res) => {
   let url;
   try { url = new URL(req.url, `http://${req.headers.host || 'localhost'}`); }
   catch { return json(res, 400, { error: 'Đường dẫn không hợp lệ.' }); }
+
+  if (await adminOperations.handle(req, res, url)) return;
+  if (await adminOperations.guard(req, res, url)) return;
 
   // Basic crawl metadata for the public preview deployment.
   if (req.method === 'GET' && url.pathname === '/robots.txt') {
@@ -1001,7 +1010,7 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && url.pathname === '/admin') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' });
-    return res.end(ADMIN_HTML);
+    return res.end(adminOperations.renderAdminOperationsPage(ADMIN_HTML));
   }
 
   if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/ultimate_pack_opener.html')) {
@@ -1836,7 +1845,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && url.pathname === '/api/admin/events') {
     return adminJson(req, res, async () => {
       const items = await supabaseRestRequest('upo_server_events', {
-        select: 'id,environment,title,body,event_type,theme_key,banner_emoji,rewards,starts_at,ends_at,is_published,created_at,updated_at',
+        select: 'id,environment,title,body,event_type,theme_key,banner_emoji,rewards,season_id,starts_at,ends_at,is_published,created_at,updated_at',
         environment: 'eq.' + UPO_ENVIRONMENT, order: 'starts_at.desc', limit: '100'
       });
       return json(res, 200, { ok: true, environment: UPO_ENVIRONMENT, items: items || [] });
@@ -1845,6 +1854,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && url.pathname === '/api/admin/events') {
     return adminJson(req, res, async (user) => {
       const body = await readBody(req);
+      const seasonId = await adminOperations.validateSeasonId(body.season_id || null);
       const title = cleanText(body.title, 100);
       const message = cleanText(body.body, 2000);
       const startsAt = adminDate(body.starts_at, null, 'bắt đầu');
@@ -1860,7 +1870,7 @@ const server = http.createServer(async (req, res) => {
         body: {
           environment: UPO_ENVIRONMENT, title, body: message, event_type: eventType,
           theme_key: themeKey, banner_emoji: cleanText(body.banner_emoji, 12, '🎉'),
-          rewards, starts_at: startsAt, ends_at: endsAt, is_published: body.publish === true, created_by: user.id
+          rewards, season_id: seasonId, starts_at: startsAt, ends_at: endsAt, is_published: body.publish === true, created_by: user.id
         }
       });
       const item = Array.isArray(rows) ? rows[0] : rows;
@@ -1875,6 +1885,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'PATCH' && adminEventItemMatch) {
     return adminJson(req, res, async (user) => {
       const body = await readBody(req);
+      const seasonId = await adminOperations.validateSeasonId(body.season_id || null);
       const title = cleanText(body.title, 100), message = cleanText(body.body, 2000);
       const startsAt = adminDate(body.starts_at, null, 'bắt đầu'), endsAt = adminDate(body.ends_at, null, 'kết thúc');
       if (!title || !startsAt || !endsAt || new Date(endsAt) <= new Date(startsAt)) {
@@ -1890,7 +1901,7 @@ const server = http.createServer(async (req, res) => {
         body: {
           title, body: message, event_type: eventType, theme_key: themeKey,
           banner_emoji: cleanText(body.banner_emoji, 12, '🎉'), rewards,
-          starts_at: startsAt, ends_at: endsAt, updated_at: new Date().toISOString()
+          season_id: seasonId, starts_at: startsAt, ends_at: endsAt, updated_at: new Date().toISOString()
         }
       });
       const item = Array.isArray(rows) ? rows[0] : rows;
@@ -1953,22 +1964,27 @@ const server = http.createServer(async (req, res) => {
       // Public event feed. Claims are queried only for an authenticated or guest session.
       const token = bearerToken(req);
       const user = token ? await authenticatedSupabaseUser(req) : null;
-      const [rows, claims] = await Promise.all([
+      const [rows, claims, seasons] = await Promise.all([
         supabaseRestRequest('upo_server_events', {
-          select: 'id,title,body,event_type,theme_key,banner_emoji,rewards,starts_at,ends_at,is_published,created_at',
+          select: 'id,title,body,event_type,theme_key,banner_emoji,rewards,season_id,starts_at,ends_at,is_published,created_at',
           environment: 'eq.' + UPO_ENVIRONMENT, is_published: 'eq.true',
           order: 'starts_at.desc', limit: '100'
         }),
         user ? supabaseRestRequest('upo_server_event_claims', {
           select: 'event_id', player_id: 'eq.' + user.id, limit: '1000'
-        }) : Promise.resolve([])
+        }) : Promise.resolve([]),
+        supabaseRestRequest('upo_server_seasons', {
+          select: 'id,title,theme_key,starts_at,ends_at',
+          environment: 'eq.' + UPO_ENVIRONMENT, is_published: 'eq.true', limit: '100'
+        })
       ]);
+      const seasonMap = new Map((seasons || []).map(season => [season.id, season]));
       const claimed = new Set((claims || []).map(row => row.event_id));
       const items = (rows || []).map(row => {
         const rewards = row.rewards && typeof row.rewards === 'object' ? row.rewards : {};
         const canClaim = Number(rewards.coins || 0) > 0 || Number(rewards.diamonds || 0) > 0 ||
           Number(rewards.premium_tickets || 0) > 0 || !!rewards.card;
-        return { ...row, claimed: claimed.has(row.id), can_claim: canClaim };
+        return { ...row, season: row.season_id ? seasonMap.get(row.season_id) || null : null, claimed: claimed.has(row.id), can_claim: canClaim };
       });
       return json(res, 200, {
         ok: true, environment: UPO_ENVIRONMENT, guest_view: !user,
@@ -2001,6 +2017,8 @@ const server = http.createServer(async (req, res) => {
         };
         return json(res, 409, { ok: false, code, error: messages[code] || 'Không thể nhận thưởng sự kiện.' });
       }
+      try { await adminOperations.recordActivity(user.id, 'event_claim', 'event-claim:' + eventId); }
+      catch (missionError) { console.warn('[UPO Missions] Event claim progress not recorded:', missionError.message); }
       return json(res, 200, { ok: true, claim });
     } catch (error) {
       return json(res, error.status || 500, { error: error.message || 'Không thể nhận thưởng sự kiện.' });
@@ -2335,6 +2353,8 @@ const server = http.createServer(async (req, res) => {
             coins_required: result && result.coins_required
           });
         }
+        try { await adminOperations.recordActivity(user.id, 'evolve_card', 'evolve:' + idempotencyKey); }
+        catch (missionError) { console.warn('[UPO Missions] Evolution progress not recorded:', missionError.message); }
         return json(res, 200, result);
       }
 
