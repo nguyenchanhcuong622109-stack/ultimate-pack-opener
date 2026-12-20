@@ -345,3 +345,23 @@ test('Admin card reward receipts sync idempotently into Online inventory', () =>
   assert.ok(server.includes("'admin-card:' + String(receipt.source_id)"));
   assert.ok(server.includes("on_conflict: 'user_id,obtained_via,source_reference'"));
 });
+
+test('uses the Admin-configured Rainbow price while preserving its fixed ten-card contents', () => {
+  const makeEngine = (randomInt) => createPackEngine({
+    databasePath,
+    randomInt,
+    randomUUID: () => '11111111-1111-4111-8111-111111111111'
+  });
+  const config = { pack_prices: { rainbow: 575 } };
+  const first = makeEngine((min) => min).open({
+    packKey: 'rainbow', premium: false, packCount: 1,
+    pityLegendary: 0, pityMythic: 0, economy: config
+  });
+  const second = makeEngine((min, max) => max - 1).open({
+    packKey: 'rainbow', premium: false, packCount: 1,
+    pityLegendary: 0, pityMythic: 0, economy: config
+  });
+  assert.equal(first.coinsCost, 575);
+  assert.equal(first.cardCount, 10);
+  assert.deepEqual(first.items.map((card) => card.cardId), second.items.map((card) => card.cardId));
+});
