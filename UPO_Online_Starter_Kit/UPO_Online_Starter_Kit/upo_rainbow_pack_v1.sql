@@ -14,6 +14,8 @@ ALTER TABLE public.upo_economy_settings
 UPDATE public.upo_economy_settings
 SET rainbow_standard_weights = standard_weights,
     rainbow_premium_weights = premium_weights,
+    revision = revision + 1,
+    updated_at = now(),
     pack_prices = CASE
       WHEN coalesce(pack_prices, '{}'::jsonb) ? 'rainbow' THEN pack_prices
       ELSE jsonb_set(coalesce(pack_prices, '{}'::jsonb), '{rainbow}', '250'::jsonb, true)
