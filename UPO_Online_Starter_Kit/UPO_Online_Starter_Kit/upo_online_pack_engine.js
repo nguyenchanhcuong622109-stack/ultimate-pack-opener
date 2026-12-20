@@ -6,7 +6,6 @@ const crypto = require('node:crypto');
 
 const PACK_KEYS = new Set(['pokemon', 'football', 'meme', 'basketball', 'anime_heroes', 'supercar', 'rainbow']);
 const RARITY_ORDER = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Divine', 'Secret', 'Celestival', 'Transcendent', 'Limited'];
-const RAINBOW_LUCK_MULTIPLIER = 4;
 // These are the live UPO 13.1.x game weights. The older JSON metadata has a stale
 // Premium Limited value, so the engine intentionally follows the current game UI constants.
 const STANDARD_WEIGHTS = [
@@ -203,18 +202,70 @@ function createPackEngine(options = {}) {
     if (![1, 5, 10].includes(packCount)) throw new RangeError('Only ×1, ×5 and ×10 are available.');
     const premium = request.premium === true;
     const usePremiumTicket = request.usePremiumTicket === true;
-    if (usePremiumTicket && (!premium || packCount !== 1)) {
-      throw new RangeError('A Premium Ticket can only be used for one Premium pack.');
-    }
-
     const pity = {
       legendary: intInRange(request.pityLegendary ?? 0, 0, 19, 'Legendary pity'),
       mythic: intInRange(request.pityMythic ?? 0, 0, 99, 'Mythic pity')
     };
     const economy = request.economy && typeof request.economy === 'object' ? request.economy : {};
-    const weightObject = packKey === 'rainbow'
-      ? (premium ? economy.rainbow_premium_weights : economy.rainbow_standard_weights)
-      : (premium ? economy.premium_weights : economy.standard_weights);
+    const defaultPrice = Number(packConfig.get(packKey).price_coins);
+    const configuredPrice = economy.pack_prices && economy.pack_prices[packKey] !== undefined
+      ? Number(economy.pack_prices[packKey]) : defaultPrice;
+    if (!Number.isFinite(configuredPrice) || configuredPrice < 1) {
+      throw new RangeError('Invalid economy pack pricing.');
+    }
+
+    if (packKey === 'rainbow') {
+      if (premium || usePremiumTicket || packCount !== 1) {
+        throw new RangeError('Rainbow is a fixed-content bundle: Standard ×1 only; Premium, tickets and multi-packs are unavailable.');
+      }
+      const fixedBundle = packConfig.get('rainbow').fixed_bundle_cards;
+      if (!Array.isArray(fixedBundle) || fixedBundle.length !== 10) {
+        throw new Error('Rainbow fixed bundle manifest must contain exactly 10 cards.');
+      }
+      const items = fixedBundle.map((entry) => {
+        const source = cardsByPack.get('rainbow').find((card) => card.card_id === entry.card_id);
+        const power = Number(entry.power);
+        if (!source || !Number.isInteger(power) || power < 10 || power > 600 || entry.variant !== 'Normal') {
+          throw new Error('Rainbow fixed bundle manifest contains an invalid card.');
+        }
+        return {
+          id: randomUUID(),
+          cardId: source.card_id,
+          name: String(source.name),
+          emoji: String(source.emoji),
+          rarity: String(source.rarity),
+          pack: packConfig.get('rainbow').name,
+          packKey: 'rainbow',
+          fav: false,
+          favorite: false,
+          power,
+          basePower: power,
+          starLevel: 1,
+          evolutionLevel: 1,
+          variant: 'Normal',
+          description: String(source.description || ''),
+          visualMotif: String(source.visual_motif || ''),
+          animationId: String(source.animation_id || ('UAS-RNB-' + source.card_id)),
+          animationScene: String(source.animation_scene || (source.name + ' xuất hiện trong Rainbow Bundle.')),
+          animationDurationMs: Number(source.animation_duration_ms) || 5000
+        };
+      });
+      return {
+        packKey: 'rainbow',
+        premium: false,
+        packCount: 1,
+        cardCount: items.length,
+        coinsCost: Math.floor(configuredPrice),
+        premiumTicketsCost: 0,
+        pityAfter: { legendary: pity.legendary, mythic: pity.mythic },
+        items
+      };
+    }
+
+    if (usePremiumTicket && (!premium || packCount !== 1)) {
+      throw new RangeError('A Premium Ticket can only be used for one Premium pack.');
+    }
+    const weightObject = premium ? economy.premium_weights : economy.standard_weights;
     const fallbackWeights = premium ? PREMIUM_WEIGHTS : STANDARD_WEIGHTS;
     const configuredWeights = weightObject && typeof weightObject === 'object'
       ? RARITY_ORDER.map((rarity) => [rarity, Number(weightObject[rarity])])
@@ -223,32 +274,19 @@ function createPackEngine(options = {}) {
         configuredWeights.reduce((total, entry) => total + entry[1], 0) <= 0) {
       throw new RangeError('Invalid economy rarity weights.');
     }
-    // Rainbow x4 Luck boosts rarity tiers above Common only. Weighted selection
-    // normalizes these relative weights; POWER, variants, price and other packs are unchanged.
-    const effectiveWeights = packKey === 'rainbow'
-      ? configuredWeights.map(([rarity, weight]) => [
-          rarity,
-          rarity === 'Common' ? weight : weight * RAINBOW_LUCK_MULTIPLIER
-        ])
-      : configuredWeights;
     const items = [];
     for (let index = 0; index < packCount * 10; index += 1) {
-      const card = drawOne(packKey, premium, pity, effectiveWeights, request.customCards);
+      const card = drawOne(packKey, premium, pity, configuredWeights, request.customCards);
       const rarityIndex = RARITY_ORDER.indexOf(card.rarity);
       pity.legendary = rarityIndex >= RARITY_ORDER.indexOf('Legendary') ? 0 : pity.legendary + 1;
       pity.mythic = rarityIndex >= RARITY_ORDER.indexOf('Mythic') ? 0 : pity.mythic + 1;
       items.push(card);
     }
-
-    const defaultPrice = Number(packConfig.get(packKey).price_coins);
-    const configuredPrice = economy.pack_prices && economy.pack_prices[packKey] !== undefined
-      ? Number(economy.pack_prices[packKey]) : defaultPrice;
     const multiplier = premium ? Number(economy.premium_multiplier ?? 2) : 1;
     const discount = premium && packCount === 5
       ? Number(economy.premium_discount_5 ?? 0.04)
       : (premium && packCount === 10 ? Number(economy.premium_discount_10 ?? 0.08) : 0);
-    if (!Number.isFinite(configuredPrice) || configuredPrice < 1 ||
-        !Number.isFinite(multiplier) || multiplier < 1 ||
+    if (!Number.isFinite(multiplier) || multiplier < 1 ||
         !Number.isFinite(discount) || discount < 0 || discount >= 1) {
       throw new RangeError('Invalid economy pack pricing.');
     }
@@ -264,7 +302,6 @@ function createPackEngine(options = {}) {
       items
     };
   }
-
   return {
     open,
     packs: database.packs.map((pack) => ({
