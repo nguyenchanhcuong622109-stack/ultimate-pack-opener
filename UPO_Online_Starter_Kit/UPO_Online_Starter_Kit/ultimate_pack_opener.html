@@ -1416,7 +1416,7 @@ function createRainbowFixedBundleCard(cardId,power){
 }
 
 function drawCard(premium=false){
- const packKey=state.selectedPack in DATA?state.selectedPack:'pokemon';const pack=DATA[packKey];
+ const packKey=state.selectedPack in DATA?state.selectedPack:'pokemon';if(packKey==='rainbow')throw new Error('Rainbow must be granted through its fixed bundle manifest.');const pack=DATA[packKey];
  const rolled=rollRarity(!!premium,packKey);
  const candidates=UPO_CUSTOM_CARD_PACKS.filter(card=>card&&card.is_active===true&&Array.isArray(card.pack_rules)&&card.rarity===rolled.rarity)
   .map(card=>({card,rule:card.pack_rules.find(rule=>rule&&rule.pack_key===packKey)}))
