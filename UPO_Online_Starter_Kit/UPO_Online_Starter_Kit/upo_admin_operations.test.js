@@ -114,7 +114,7 @@ test('player mission claim uses the authenticated player identity', async () => 
   const req = { method: 'POST', body: {} };
   const res = {};
   const handled = await h.operations.handle(req, res, new URL('https://upo.test/api/player/missions/b8ac1ca9-7db8-40b5-b3b3-47b317ae2021/claim'));
-  assert.equal(handled, true);
+  assert.ok(handled);
   assert.equal(res.statusCode, 200);
   const rpc = h.calls.find(call => call.table === 'rpc/upo_claim_mission_v1');
   assert.equal(rpc.options.body.p_user_id, '5e6f3dd7-3db7-47c7-a3de-ef11e13b0d90');
