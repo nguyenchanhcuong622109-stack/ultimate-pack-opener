@@ -388,7 +388,7 @@ const SUPABASE_PUBLISHABLE_KEY = String(process.env.SUPABASE_PUBLISHABLE_KEY || 
 const SUPABASE_SECRET_KEY = String(process.env.SUPABASE_SECRET_KEY || '').trim();
 const PUBLIC_APP_URL = String(process.env.PUBLIC_APP_URL || '').trim();
 const UPO_ENVIRONMENT = String(process.env.UPO_ENVIRONMENT || (process.env.RENDER_SERVICE_ID === 'srv-dcj0ifuc6qcc739u8a20' ? 'preview' : 'production')).trim().toLowerCase() === 'preview' ? 'preview' : 'production';
-const ECONOMY_PACK_KEYS = ['pokemon','football','meme','basketball','anime_heroes','supercar'];
+const ECONOMY_PACK_KEYS = ['pokemon','football','meme','basketball','anime_heroes','supercar','rainbow'];
 const ECONOMY_RARITIES = ['Common','Uncommon','Rare','Epic','Legendary','Mythic','Divine','Secret','Celestival','Transcendent','Limited'];
 
 function isSupabaseConfigured() {
@@ -679,7 +679,7 @@ function adminDate(value, fallback, fieldName) {
 
 async function loadEconomySettings(environment = UPO_ENVIRONMENT) {
   const rows = await supabaseRestRequest('upo_economy_settings', {
-    select: 'environment,revision,pack_prices,premium_multiplier,premium_discount_5,premium_discount_10,standard_weights,premium_weights,updated_at',
+    select: 'environment,revision,pack_prices,premium_multiplier,premium_discount_5,premium_discount_10,standard_weights,premium_weights,rainbow_standard_weights,rainbow_premium_weights,updated_at',
     environment: 'eq.' + environment, limit: '1'
   });
   const row = Array.isArray(rows) ? rows[0] : null;
@@ -688,7 +688,8 @@ async function loadEconomySettings(environment = UPO_ENVIRONMENT) {
     environment: row.environment, revision: Number(row.revision) || 1, pack_prices: row.pack_prices,
     premium_multiplier: Number(row.premium_multiplier), premium_discount_5: Number(row.premium_discount_5),
     premium_discount_10: Number(row.premium_discount_10), standard_weights: row.standard_weights,
-    premium_weights: row.premium_weights, updated_at: row.updated_at || null
+    premium_weights: row.premium_weights, rainbow_standard_weights: row.rainbow_standard_weights,
+    rainbow_premium_weights: row.rainbow_premium_weights, updated_at: row.updated_at || null
   };
 }
 
@@ -733,7 +734,9 @@ function validateEconomySettings(input) {
     pack_prices: packPrices, premium_multiplier: multiplier,
     premium_discount_5: discount5, premium_discount_10: discount10,
     standard_weights: validateWeights(source.standard_weights, 'Standard'),
-    premium_weights: validateWeights(source.premium_weights, 'Premium')
+    premium_weights: validateWeights(source.premium_weights, 'Premium'),
+    rainbow_standard_weights: validateWeights(source.rainbow_standard_weights, 'Rainbow Standard'),
+    rainbow_premium_weights: validateWeights(source.rainbow_premium_weights, 'Rainbow Premium')
   };
 }
 
@@ -781,7 +784,7 @@ const ADMIN_HTML = "<!doctype html>\n<html lang=\"vi\"><head><meta charset=\"utf
 const CUSTOM_CARD_RARITIES = ['Common','Uncommon','Rare','Epic','Legendary','Mythic','Divine','Secret','Celestival','Transcendent','Limited'];
 const CUSTOM_CARD_PACK_NAMES = {
   pokemon: 'POKÉMON', football: 'FOOTBALL', meme: 'MEME',
-  basketball: 'BASKETBALL', anime_heroes: 'ANIME HEROES', supercar: 'SUPERCAR'
+  basketball: 'BASKETBALL', anime_heroes: 'ANIME HEROES', supercar: 'SUPERCAR', rainbow: 'RAINBOW'
 };
 
 function presentCustomCard(row) {
@@ -1716,6 +1719,8 @@ const server = http.createServer(async (req, res) => {
           premium_discount_10: economy.premium_discount_10,
           standard_weights: economy.standard_weights,
           premium_weights: economy.premium_weights,
+          rainbow_standard_weights: economy.rainbow_standard_weights,
+          rainbow_premium_weights: economy.rainbow_premium_weights,
           updated_at: economy.updated_at
         }
       });
