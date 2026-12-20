@@ -73,7 +73,60 @@
       "price_coins": 250,
       "premium": false,
       "card_count": 66,
-      "limited_card_count": 2
+      "limited_card_count": 2,
+      "bundle_type": "fixed",
+      "fixed_bundle_cards": [
+        {
+          "card_id": "RNB-001",
+          "power": 65,
+          "variant": "Normal"
+        },
+        {
+          "card_id": "RNB-002",
+          "power": 65,
+          "variant": "Normal"
+        },
+        {
+          "card_id": "RNB-003",
+          "power": 65,
+          "variant": "Normal"
+        },
+        {
+          "card_id": "RNB-004",
+          "power": 65,
+          "variant": "Normal"
+        },
+        {
+          "card_id": "RNB-005",
+          "power": 65,
+          "variant": "Normal"
+        },
+        {
+          "card_id": "RNB-006",
+          "power": 65,
+          "variant": "Normal"
+        },
+        {
+          "card_id": "RNB-013",
+          "power": 100,
+          "variant": "Normal"
+        },
+        {
+          "card_id": "RNB-014",
+          "power": 100,
+          "variant": "Normal"
+        },
+        {
+          "card_id": "RNB-025",
+          "power": 140,
+          "variant": "Normal"
+        },
+        {
+          "card_id": "RNB-033",
+          "power": 180,
+          "variant": "Normal"
+        }
+      ]
     }
   ],
   "rarity_order": [
