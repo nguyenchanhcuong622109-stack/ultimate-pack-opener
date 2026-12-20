@@ -391,13 +391,14 @@ function makeOperations(deps) {
     else if (route.startsWith('/api/coop/rooms')) feature = 'coop';
     else if (route.startsWith('/api/trades')) feature = 'trading';
     else if (route.startsWith('/api/tournaments')) feature = 'tournaments';
-    if (!feature) return false;
     const controls = await loadControls();
-    if (controls.feature_flags[feature] === false) {
+    if (feature && controls.feature_flags[feature] === false) {
       json(res, 503, { error: 'Tính năng ' + feature.toUpperCase() + ' đang tạm tắt để bảo trì.', code: 'feature_disabled' });
       return true;
     }
-    if (controls.maintenance_enabled && req.method !== 'GET') {
+    const isProtectedAdminOrAuth = route.startsWith('/api/admin/') || route.startsWith('/api/auth/');
+    if (controls.maintenance_enabled && route.startsWith('/api/') &&
+        req.method !== 'GET' && !isProtectedAdminOrAuth) {
       json(res, 503, { error: controls.maintenance_message || DEFAULT_MESSAGE, code: 'maintenance_mode' });
       return true;
     }
