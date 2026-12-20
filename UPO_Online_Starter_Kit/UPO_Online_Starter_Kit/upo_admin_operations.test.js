@@ -6,6 +6,7 @@ const { makeOperations } = require('./upo_admin_operations');
 
 function makeHarness(overrides = {}) {
   const calls = [];
+  const playstyles = overrides.playstyles || [{ environment: 'production', playstyle_key: 'speed', title: 'Speed – Tốc độ', description: 'Ưu tiên tốc độ.', is_enabled: true, min_card_power: 400, stat_modifiers: { speed: 12, defense: -5 } }];
   const controls = {
     configured: true,
     environment: 'production',
@@ -29,6 +30,16 @@ function makeHarness(overrides = {}) {
     supabaseRestRequest: async (table, query = {}, options = {}) => {
       calls.push({ type: 'db', table, query, options });
       if (table === 'upo_server_controls') return [{ ...controls }];
+      if (table === 'upo_playstyle_settings') {
+        if (options.method === 'PATCH') {
+          const key = String(query.playstyle_key || '').replace(/^eq\\./, '');
+          const item = playstyles.find(row => row.playstyle_key === key && row.environment === 'production');
+          if (!item) return [];
+          Object.assign(item, options.body);
+          return [item];
+        }
+        return playstyles;
+      }
       if (table === 'upo_server_missions' && options.method === 'POST') {
         return [{ id: 'b8ac1ca9-7db8-40b5-b3b3-47b317ae2021', ...options.body }];
       }
@@ -119,6 +130,49 @@ test('player mission claim uses the authenticated player identity', async () => 
   const rpc = h.calls.find(call => call.table === 'rpc/upo_claim_mission_v1');
   assert.equal(rpc.options.body.p_user_id, '5e6f3dd7-3db7-47c7-a3de-ef11e13b0d90');
   assert.equal(rpc.options.body.p_environment, 'production');
+});
+
+test('Playstyle Admin list is served through the authenticated Admin handler', async () => {
+  const h = makeHarness();
+  const res = {};
+  const handled = await h.operations.handle({ method: 'GET' }, res, new URL('https://upo.test/api/admin/playstyles'));
+  assert.equal(handled, true);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.data.items[0].playstyle_key, 'speed');
+  assert.equal(res.data.items[0].min_card_power, 400);
+  assert.equal(h.calls.some(call => call.table === 'upo_playstyle_settings'), true);
+});
+
+test('Playstyle update validates bounded modifiers and keeps the 400 POWER threshold locked', async () => {
+  const h = makeHarness();
+  const res = {};
+  const handled = await h.operations.handle({
+    method: 'PATCH',
+    body: {
+      is_enabled: false,
+      description: 'Ưu tiên tốc độ hành động.',
+      stat_modifiers: { speed: 15, defense: -6 },
+      min_card_power: 100
+    }
+  }, res, new URL('https://upo.test/api/admin/playstyles/speed'));
+  assert.equal(handled, true);
+  assert.equal(res.statusCode, 200);
+  const row = res.data.item;
+  assert.equal(row.is_enabled, false);
+  assert.equal(row.min_card_power, 400);
+  assert.deepEqual(row.stat_modifiers, { speed: 15, defense: -6 });
+  assert.equal(h.calls.some(call => call.type === 'audit' && call.args[1] === 'playstyle.update'), true);
+});
+
+test('Playstyle rejects out-of-range or unknown stat modifiers', async () => {
+  const h = makeHarness();
+  const res = {};
+  await h.operations.handle({
+    method: 'PATCH',
+    body: { stat_modifiers: { speed: 60, unknown_stat: 5 } }
+  }, res, new URL('https://upo.test/api/admin/playstyles/speed'));
+  assert.equal(res.statusCode, 400);
+  assert.equal(h.calls.some(call => call.table === 'upo_playstyle_settings' && call.options.method === 'PATCH'), false);
 });
 
 test('maintenance guard runs before mission claim handlers', () => {
