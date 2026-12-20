@@ -410,15 +410,9 @@ function makeOperations(deps) {
       '<button type="button" data-jump="serverControlPanel">🛠️ Điều khiển Server</button>' +
       '<button type="button" data-jump="seasonPanel">🏆 Seasons</button>';
     if (html.includes('</nav>')) html = html.replace('</nav>', nav + '</nav>');
-    html = html.replace('<div class="pair eventSchedule">',
-      '<label>Season liên kết</label><select id="eventSeasonId"><option value="">Không thuộc Season</option></select><div class="pair eventSchedule">');
     if (html.includes('</main>')) html = html.replace('</main>', panelHtml + '</main>');
     html = html.replace('async function loadEvents(){const data=await api("/api/admin/events")',
       'async function loadEvents(){if(window.upoAdminOpsLoadSeasons)await window.upoAdminOpsLoadSeasons();const data=await api("/api/admin/events")');
-    html = html.replace('$(\\"eventCardId\\").value=row.rewards?.card?.card_id||\\"\\";$(\\"eventSubmit\\")',
-      '$(\\"eventCardId\\").value=row.rewards?.card?.card_id||\\"\\";$(\\"eventSeasonId\\").value=row.season_id||\\"\\";$(\\"eventSubmit\\")');
-    html = html.replace('card_id:selectedCardId(\\"event\\"),starts_at:date(\\"eventStart\\")',
-      'card_id:selectedCardId(\\"event\\"),season_id:$(\\"eventSeasonId\\").value||null,starts_at:date(\\"eventStart\\")');
     return html;
   }
 
