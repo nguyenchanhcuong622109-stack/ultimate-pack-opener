@@ -385,6 +385,7 @@ function makeOperations(deps) {
       return true;
     }
     const route = url.pathname;
+    if (!route.startsWith('/api/') || route.startsWith('/api/admin/') || route.startsWith('/api/auth/') || route === '/api/health') return false;
     let feature = '';
     if (route.startsWith('/api/online/')) feature = 'online';
     else if (route === '/api/rooms' || route.startsWith('/api/rooms/')) feature = 'pvp';
