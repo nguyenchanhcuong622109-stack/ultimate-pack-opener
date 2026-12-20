@@ -2100,7 +2100,7 @@ const server = http.createServer(async (req, res) => {
             const pityLegendary = Math.max(0, Math.min(19, Number(state.pity_legendary) || 0));
             const pityMythic = Math.max(0, Math.min(99, Number(state.pity_mythic) || 0));
             const economy = await loadEconomySettings();
-            const customCards = await loadCustomPackDraws(packKey);
+            const customCards = packKey === 'rainbow' ? [] : await loadCustomPackDraws(packKey);
             const opening = ONLINE_PACK_ENGINE.open({
               economy,
               packKey,
