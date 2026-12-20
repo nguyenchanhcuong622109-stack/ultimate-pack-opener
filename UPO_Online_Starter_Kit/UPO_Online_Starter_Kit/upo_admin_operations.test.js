@@ -121,6 +121,17 @@ test('player mission claim uses the authenticated player identity', async () => 
   assert.equal(rpc.options.body.p_environment, 'production');
 });
 
+test('Admin Operations inline browser script parses successfully', () => {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const panel = fs.readFileSync(require('node:path').join(__dirname, 'upo_admin_operations_panel.html'), 'utf8');
+  const scripts = [...panel.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)];
+  assert.ok(scripts.length > 0, 'Operations panel should contain its controller script');
+  for (const [index, match] of scripts.entries()) {
+    assert.doesNotThrow(() => new vm.Script(match[1], { filename: 'upo_admin_operations_panel_' + index + '.js' }));
+  }
+});
+
 test('Admin page adds all three operations panels without replacing legacy sections', () => {
   const h = makeHarness();
   const html = h.operations.renderAdminOperationsPage('<nav></nav><main><section id="eventsPanel">legacy events</section></main>');
