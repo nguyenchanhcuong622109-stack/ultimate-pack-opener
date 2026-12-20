@@ -317,7 +317,7 @@ test('Rainbow catalog, Online selection and Admin Economy controls are connected
   const html = fs.readFileSync(path.join(__dirname, 'ultimate_pack_opener.html'), 'utf8');
   const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
   assert.ok(html.includes('data-pack="rainbow"'));
-  assert.ok(html.includes('<option value="rainbow">🌈 RAINBOW · 250 Coins</option>'));
+  assert.ok(html.includes('<option value="rainbow">🌈 RAINBOW · x4 LUCK · 250 Coins</option>'));
   assert.ok(server.includes("rainbow: 'RAINBOW'"));
   assert.ok(server.includes('rainbowStandardWeights'));
   assert.ok(server.includes('rainbowPremiumWeights'));
