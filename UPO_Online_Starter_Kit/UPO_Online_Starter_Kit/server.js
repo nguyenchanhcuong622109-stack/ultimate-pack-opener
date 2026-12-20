@@ -206,20 +206,28 @@ function sanitizeTradeOffer(input) {
     const id = cleanText(card.id, 100);
     if (!id || seen.has(id)) throw Object.assign(new Error('ID thẻ bị thiếu hoặc trùng.'), { status:400 });
     seen.add(id);
+    const cardId = cleanText(card.cardId,100);
     const rarity = RARITIES.includes(card.rarity) ? card.rarity : 'Common';
     if (rarity === 'Boss') throw Object.assign(new Error('Thẻ Boss không thể giao dịch.'), { status:400 });
     const power = Number(card.power);
     const basePower = Number(card.basePower);
     const starLevel = Number(card.starLevel);
+    const customCard = /^CUS-[0-9]{3}$/.test(cardId);
+    const customCardVersion = Number(card.customCardVersion);
+    const animationDurationMs = Number(card.animationDurationMs);
     return {
-      id, cardId:cleanText(card.cardId,100), name:cleanText(card.name,60,'Unknown card'), emoji:cleanText(card.emoji,8,'🎴'),
+      id, cardId, isCustomCard:customCard,
+      customCardVersion:customCard && Number.isSafeInteger(customCardVersion) ? Math.max(1,Math.min(1000000,customCardVersion)) : 1,
+      name:cleanText(card.name,60,'Unknown card'), emoji:cleanText(card.emoji,8,'🎴'),
       rarity, pack:cleanText(card.pack,30,'Unknown pack'), packKey:cleanText(card.packKey,30), variant:['Normal','Foil','Holographic','Animated','Aurora','Glitch'].includes(card.variant)?card.variant:'Normal',
       power:Number.isFinite(power)?Math.max(10,Math.min(600,Math.round(power))):50,
       basePower:Number.isFinite(basePower)?Math.max(10,Math.min(600,Math.round(basePower))):50,
       starLevel:Number.isFinite(starLevel)?Math.max(1,Math.min(10,Math.round(starLevel))):1,
       evolutionLevel:Number.isFinite(Number(card.evolutionLevel))?Math.max(1,Math.min(10,Math.round(Number(card.evolutionLevel)))):1,
       skillStage:cleanText(card.skillStage,20),
-      description:cleanText(card.description,240), animationId:cleanText(card.animationId,100), animationScene:cleanText(card.animationScene,500)
+      description:cleanText(card.description,240), visualMotif:cleanText(card.visualMotif,160),
+      animationDurationMs:Number.isFinite(animationDurationMs)?Math.max(500,Math.min(10000,Math.round(animationDurationMs))):5000,
+      animationId:cleanText(card.animationId,100), animationScene:cleanText(card.animationScene,500)
     };
   });
 }
