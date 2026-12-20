@@ -180,6 +180,47 @@ test('uses Admin-controlled Online economy prices, Premium multiplier and drop w
   assert.ok(premium1.items.every((card) => card.rarity === 'Mythic'));
 });
 
+test('Rainbow x4 Luck boosts non-Common rarity weights for Standard and Premium only', () => {
+  const makeEngine = () => createPackEngine({
+    databasePath,
+    randomUUID: () => '11111111-1111-4111-8111-111111111111',
+    randomInt: (min, max) => max === 160000 ? 80000 : min
+  });
+  const weights = (rareKey) => ({
+    Common: 80, Uncommon: 0, Rare: 0, Epic: 0, Legendary: 0,
+    Mythic: 0, Divine: 0, Secret: 0, Celestival: 0, Transcendent: 0, Limited: 0,
+    [rareKey]: 20
+  });
+  const economy = {
+    pack_prices: { rainbow: 250, pokemon: 100 },
+    premium_multiplier: 2,
+    premium_discount_5: 0.04,
+    premium_discount_10: 0.08,
+    standard_weights: weights('Rare'),
+    premium_weights: weights('Epic'),
+    rainbow_standard_weights: weights('Rare'),
+    rainbow_premium_weights: weights('Epic')
+  };
+  const rainbowStandard = makeEngine().open({
+    packKey: 'rainbow', premium: false, packCount: 1,
+    pityLegendary: 0, pityMythic: 0, economy
+  });
+  const rainbowPremium = makeEngine().open({
+    packKey: 'rainbow', premium: true, packCount: 1,
+    pityLegendary: 0, pityMythic: 0, economy
+  });
+  const legacy = makeEngine().open({
+    packKey: 'pokemon', premium: false, packCount: 1,
+    pityLegendary: 0, pityMythic: 0, economy
+  });
+  assert.ok(rainbowStandard.items.every((card) => card.rarity === 'Rare'));
+  assert.ok(rainbowPremium.items.every((card) => card.rarity === 'Epic'));
+  assert.ok(legacy.items.every((card) => card.rarity === 'Common'));
+  assert.equal(rainbowStandard.coinsCost, 250);
+  assert.equal(rainbowPremium.coinsCost, 500);
+  assert.ok(rainbowStandard.items.every((card) => card.power >= 120 && card.power <= 159));
+});
+
 test('uses separate Rainbow Standard and Premium drop rates and Admin price', () => {
   const engine = createPackEngine({ databasePath, randomInt: (min) => min });
   const weights = (rarity) => ({
@@ -251,6 +292,8 @@ test('main game pack opening consumes the public Admin Economy configuration', (
   assert.ok(html.includes('WEIGHTS=standard;PREMIUM_WEIGHTS=premium;'));
   assert.ok(html.includes('rainbow_standard_weights:Object.fromEntries(rainbowStandard)'));
   assert.ok(html.includes("const GAME_ECONOMY_PACK_KEYS=['pokemon','football','meme','basketball','anime_heroes','supercar','rainbow']"));
+  assert.ok(html.includes("Number(weight)*(rarity==='Common'?1:4)"));
+  assert.ok(html.includes('x4 LUCK'));
   assert.ok(html.includes('DATA[key].cost=prices[key]'));
   assert.ok(html.includes('function adminPremiumDiscount(count)'));
   assert.ok(html.includes('economyReady=false'));
