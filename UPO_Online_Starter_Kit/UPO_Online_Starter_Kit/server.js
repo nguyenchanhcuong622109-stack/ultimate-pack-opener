@@ -2526,7 +2526,7 @@ const server = http.createServer(async (req, res) => {
 
       if (req.method === 'GET' && url.pathname === '/api/online/profile') {
         const rows = await supabaseRestRequest('upo_online_profiles', {
-          select: 'user_id,display_name,avatar,frame,equipped_title,total_power,card_count,is_public,updated_at',
+          select: 'user_id,display_name,avatar,frame,equipped_title,verified_total_power,verified_card_count,verified_inventory_updated_at,is_public,updated_at',
           user_id: 'eq.' + user.id,
           limit: '1'
         });
@@ -2565,9 +2565,9 @@ const server = http.createServer(async (req, res) => {
         }
         const leaderboard = url.pathname.endsWith('/leaderboard');
         const query = {
-          select: 'display_name,avatar,frame,equipped_title,total_power,card_count',
+          select: 'display_name,avatar,frame,equipped_title,verified_total_power,verified_card_count,verified_inventory_updated_at',
           is_public: 'eq.true',
-          order: leaderboard ? 'total_power.desc,updated_at.desc' : 'display_name.asc',
+          order: leaderboard ? 'verified_total_power.desc,verified_inventory_updated_at.desc,updated_at.desc' : 'display_name.asc',
           limit: String(Math.max(1, Math.min(50, Number(url.searchParams.get('limit')) || 30)))
         };
         const rawSearch = url.searchParams.get('q') || '';
