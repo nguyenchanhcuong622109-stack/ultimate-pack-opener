@@ -3250,7 +3250,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
       const toggle=byId('upoOnlinePublic');
       if(profile&&toggle)toggle.checked=profile.is_public!==false;
       if(status)status.textContent=profile
-        ?(profile.is_public?'✅ Đã tìm thấy hồ sơ Online công khai của tài khoản này.':'🔒 Hồ sơ Online hiện đang ở chế độ riêng tư.')
+        ?((profile.is_public?'✅ Hồ sơ Online đang công khai. ':'🔒 Hồ sơ Online đang riêng tư. ')+'Kho đã xác minh: '+Number(profile.verified_card_count||0).toLocaleString('en-US')+' thẻ · '+Number(profile.verified_total_power||0).toLocaleString('en-US')+' POWER.')
         :'Chưa có hồ sơ Online. Nhấn ĐỒNG BỘ HỒ SƠ để tạo hồ sơ.';
     }catch(error){
       const current=typeof readPlayerSession==='function'?readPlayerSession():null;
