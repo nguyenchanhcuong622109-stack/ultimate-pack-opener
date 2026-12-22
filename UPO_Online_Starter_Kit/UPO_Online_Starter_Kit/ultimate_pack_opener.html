@@ -1066,6 +1066,19 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
    </section>
    <div id="playerAccountControls" class="player-auth-fields" hidden>
     <span class="player-account-email" id="playerAccountEmailLabel"></span>
+    <section id="playerGuestAccountUpgrade" class="player-service-subpanel" style="grid-column:1/-1" hidden>
+     <div class="player-service-subtitle">🔗 LƯU TÀI KHOẢN KHÁCH THÀNH TÀI KHOẢN UPO</div>
+     <p class="tiny">Liên kết email vào chính hồ sơ khách hiện tại để giữ nguyên kho thẻ Online, hồ sơ, quà và Cloud Save khi đổi thiết bị. UPO sẽ không tạo tài khoản mới ở bước này.</p>
+     <input id="playerGuestLinkEmail" type="email" maxlength="254" autocomplete="email" placeholder="Email của bạn">
+     <button type="button" id="playerGuestLinkEmailButton">GỬI EMAIL XÁC NHẬN</button>
+     <button type="button" class="secondary" id="playerGuestLinkCheckButton">KIỂM TRA ĐÃ XÁC NHẬN EMAIL</button>
+     <div id="playerGuestLinkPasswordPanel" hidden>
+      <p class="tiny">Email đã xác nhận. Tạo mật khẩu tối thiểu 8 ký tự để có thể đăng nhập UPO trên thiết bị khác.</p>
+      <input id="playerGuestLinkPassword" type="password" maxlength="256" autocomplete="new-password" placeholder="Mật khẩu mới (ít nhất 8 ký tự)">
+      <button type="button" id="playerGuestLinkFinishButton">HOÀN TẤT LƯU TÀI KHOẢN</button>
+     </div>
+     <div id="playerGuestLinkStatus" class="tiny" role="status" aria-live="polite">Phiên khách vẫn được giữ nguyên cho đến khi bạn hoàn tất liên kết.</div>
+    </section>
     <button type="button" id="playerSyncButton">🔄 ĐỒNG BỘ QUÀ</button>
     <button type="button" class="secondary" id="playerLogoutButton">ĐĂNG XUẤT</button>
    </div>
@@ -2065,16 +2078,19 @@ async function ensureGuestPlayerSession(){
  const session={access_token:data.access_token,refresh_token:data.refresh_token||'',expires_in:data.expires_in||null,token_type:data.token_type||'bearer',user:data.user||null,is_guest:true};
  writePlayerSession(session);renderPlayerAccount();return session;
 }
+let playerGuestEmailVerified=false;
 function renderPlayerAccount(){
  const session=readPlayerSession(),logged=!!session?.access_token,recovering=!!playerPasswordRecoveryToken;
- const guest=!!(session?.is_guest||session?.user?.is_anonymous);
+ const guest=!!(session?.is_guest||session?.user?.is_anonymous),guestUpgrade=guest||playerGuestEmailVerified;
  const badge=$('playerAuthBadge'),fields=$('playerLoginFields'),controls=$('playerAccountControls'),email=$('playerAccountEmailLabel');
- if(badge)badge.textContent=recovering?'KHÔI PHỤC MẬT KHẨU':(guest?'KHÁCH TẠM THỜI':(logged?'ĐÃ KẾT NỐI':'CHƯA ĐĂNG NHẬP'));
- if(fields)fields.hidden=(logged&&!guest)||recovering;
+ if(badge)badge.textContent=recovering?'KHÔI PHỤC MẬT KHẨU':(playerGuestEmailVerified?'EMAIL ĐÃ XÁC NHẬN':(guest?'KHÁCH TẠM THỜI':(logged?'ĐÃ KẾT NỐI':'CHƯA ĐĂNG NHẬP')));
+ if(fields)fields.hidden=logged||recovering;
  const recoveryPanel=$('playerPasswordRecoveryPanel');if(recoveryPanel)recoveryPanel.hidden=!recovering;
  if(controls)controls.hidden=!logged||recovering;
- if(email)email.textContent=guest?'Khách tạm thời · Cloud Save gắn với phiên khách trên thiết bị này':(session?.user?.email||'Tài khoản UPO đã đăng nhập');
- const logout=$('playerLogoutButton');if(logout)logout.textContent=guest?'KẾT THÚC PHIÊN KHÁCH':'ĐĂNG XUẤT';
+ if(email)email.textContent=guest?'Khách tạm thời · hồ sơ và dữ liệu Online đang gắn với phiên này':(session?.user?.email||'Tài khoản UPO đã đăng nhập');
+ const guestUpgradePanel=$('playerGuestAccountUpgrade');if(guestUpgradePanel)guestUpgradePanel.hidden=!guestUpgrade;
+ const guestPasswordPanel=$('playerGuestLinkPasswordPanel');if(guestPasswordPanel)guestPasswordPanel.hidden=!playerGuestEmailVerified;
+ const logout=$('playerLogoutButton');if(logout)logout.textContent=guestUpgrade?'KẾT THÚC PHIÊN KHÁCH':'ĐĂNG XUẤT';
 }
 function playerRewardText(rewards){
  const r=rewards||{},parts=[];
@@ -2371,6 +2387,65 @@ async function playerSignup(){
  }catch(error){status.textContent='❌ '+error.message;}
  finally{$('playerSignupButton').disabled=false;}
 }
+async function playerRefreshCurrentSession(){
+ const session=readPlayerSession();
+ if(!session?.refresh_token)throw new Error('Phiên khách chưa có refresh token. Hãy tải lại phiên khách rồi thử lại.');
+ const response=await fetch('/api/auth/refresh',{
+  method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({refresh_token:session.refresh_token}),cache:'no-store'
+ });
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok||!data.access_token)throw new Error(data.error||'Không thể làm mới phiên khách. Hãy thử lại.');
+ const user=data.user||session.user||null;
+ // Keep the refreshed identity in localStorage until the password step is completed.
+ const next={...session,...data,user,is_guest:true};
+ writePlayerSession(next);renderPlayerAccount();
+ return next;
+}
+async function playerStartGuestEmailLink(){
+ const email=$('playerGuestLinkEmail').value.trim().toLowerCase();
+ const status=$('playerGuestLinkStatus'),button=$('playerGuestLinkEmailButton');
+ if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){status.textContent='Nhập một địa chỉ email hợp lệ.';return;}
+ button.disabled=true;status.textContent='Đang gửi email xác nhận...';
+ try{
+  const result=await playerApiRequest('/api/auth/guest/link-email',{method:'POST',body:{email}});
+  status.textContent='✅ '+(result.message||'Đã gửi email xác nhận. Hãy kiểm tra hộp thư.');
+ }catch(error){status.textContent='❌ '+error.message;}
+ finally{button.disabled=false;}
+}
+async function playerCheckGuestEmailVerification(){
+ const button=$('playerGuestLinkCheckButton'),status=$('playerGuestLinkStatus');
+ button.disabled=true;status.textContent='Đang kiểm tra trạng thái email...';
+ try{
+  const session=await playerRefreshCurrentSession();
+  if(session.user?.is_anonymous===false&&session.user?.email){
+   playerGuestEmailVerified=true;renderPlayerAccount();
+   status.textContent='✅ Email đã xác nhận. Hãy đặt mật khẩu để hoàn tất lưu tài khoản.';
+  }else{
+   status.textContent='Email chưa được xác nhận. Hãy mở email UPO gửi tới và bấm liên kết xác nhận, rồi kiểm tra lại.';
+  }
+ }catch(error){status.textContent='❌ '+error.message;}
+ finally{button.disabled=false;}
+}
+async function playerFinishGuestEmailLink(){
+ const password=$('playerGuestLinkPassword').value;
+ const status=$('playerGuestLinkStatus'),button=$('playerGuestLinkFinishButton');
+ if(!playerGuestEmailVerified){status.textContent='Hãy xác nhận email trước khi đặt mật khẩu.';return;}
+ if(password.length<8){status.textContent='Mật khẩu cần có ít nhất 8 ký tự.';return;}
+ button.disabled=true;status.textContent='Đang lưu mật khẩu cho tài khoản...';
+ try{
+  await playerApiRequest('/api/auth/password/update',{method:'POST',body:{password}});
+  const session=readPlayerSession();
+  const permanentUser={...(session?.user||{}),is_anonymous:false};
+  writePlayerSession({...session,user:permanentUser,is_guest:false});
+  playerGuestEmailVerified=false;
+  $('playerGuestLinkPassword').value='';
+  renderPlayerAccount();
+  status.textContent='✅ Đã lưu tài khoản UPO. Hồ sơ và kho thẻ Online vẫn giữ nguyên ID; bạn có thể đăng nhập trên thiết bị khác.';
+  $('playerAccountStatus').textContent='✅ Tài khoản khách đã được nâng cấp thành tài khoản UPO. Dữ liệu Online không bị chuyển sang ID mới.';
+ }catch(error){status.textContent='❌ '+error.message;}
+ finally{button.disabled=false;}
+}
 async function playerLogout(){
  const session=readPlayerSession(),wasGuest=!!(session?.is_guest||session?.user?.is_anonymous);
  if(wasGuest&&!confirm('Kết thúc phiên khách sẽ làm mất khóa truy cập Cloud Save của phiên này. Bạn nên nâng cấp/liên kết tài khoản trước khi kết thúc. Tiếp tục?'))return;
@@ -2388,6 +2463,9 @@ function setupPlayerAccount(){
  $('playerForgotPasswordButton').addEventListener('click',playerRequestPasswordRecovery);
  $('playerPasswordRecoverySubmit').addEventListener('click',playerCompletePasswordRecovery);
  $('playerPasswordRecoveryCancel').addEventListener('click',cancelPlayerPasswordRecovery);
+ $('playerGuestLinkEmailButton').addEventListener('click',playerStartGuestEmailLink);
+ $('playerGuestLinkCheckButton').addEventListener('click',playerCheckGuestEmailVerification);
+ $('playerGuestLinkFinishButton').addEventListener('click',playerFinishGuestEmailLink);
  $('playerLogoutButton').addEventListener('click',playerLogout);
  $('playerSyncButton').addEventListener('click',async()=>{try{await syncServerPlayerRewards(true);await loadServerGifts();}catch(error){$('playerAccountStatus').textContent='❌ '+error.message;}});
  $('cultureCodeRedeem').addEventListener('click',redeemUnifiedCode);
