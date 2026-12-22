@@ -1164,6 +1164,80 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, { ok: true, message: 'Mật khẩu đã được cập nhật.' });
   }
 
+  if (req.method === 'POST' && url.pathname === '/api/auth/guest/link-email') {
+    try {
+      const user = await authenticatedSupabaseUser(req);
+      if (rateLimited(req, 'supabase-guest-link-email', 3, 15 * 60_000, user.id)) {
+        return json(res, 429, { error: 'Bạn gửi yêu cầu liên kết email quá nhanh. Hãy thử lại sau.' });
+      }
+      if (user.is_anonymous !== true) {
+        return json(res, 409, { error: 'Phiên này không còn là tài khoản khách. Hãy đăng nhập bằng tài khoản UPO hiện có.' });
+      }
+
+      const body = await readBody(req);
+      const email = cleanText(body.email, 254).toLowerCase();
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return json(res, 400, { error: 'Địa chỉ email chưa hợp lệ.' });
+      }
+
+      let redirectTo;
+      try {
+        const publicUrl = new URL(PUBLIC_APP_URL);
+        if (publicUrl.protocol !== 'https:' || publicUrl.username || publicUrl.password) throw new Error('Invalid public URL');
+        redirectTo = new URL('/', publicUrl.origin).toString();
+      } catch {
+        return json(res, 503, { error: 'Máy chủ chưa đặt PUBLIC_APP_URL hợp lệ cho liên kết email.' });
+      }
+
+      const endpoint = new URL('/auth/v1/user', SUPABASE_URL);
+      endpoint.searchParams.set('redirect_to', redirectTo);
+      let response;
+      try {
+        response = await fetch(endpoint, {
+          method: 'PUT',
+          headers: {
+            apikey: SUPABASE_PUBLISHABLE_KEY,
+            Authorization: 'Bearer ' + bearerToken(req),
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ email }),
+          signal: AbortSignal.timeout(12000)
+        });
+      } catch {
+        return json(res, 502, { error: 'Không thể kết nối Supabase để liên kết email.' });
+      }
+
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const rawMessage = String(payload.msg || payload.message || payload.error_description || '');
+        if (response.status === 429) {
+          return json(res, 429, { error: 'Supabase đang giới hạn gửi email xác nhận. Hãy thử lại sau.' });
+        }
+        if (response.status === 401 || response.status === 403) {
+          return json(res, 401, { error: 'Phiên khách đã hết hạn. Hãy khôi phục phiên trước khi liên kết email.' });
+        }
+        if (response.status === 400 || response.status === 409 || response.status === 422) {
+          const duplicate = /already|registered|exists|taken|identity/i.test(rawMessage);
+          return json(res, duplicate ? 409 : 400, {
+            error: duplicate
+              ? 'Email này có thể đã được dùng cho tài khoản khác. UPO chưa tự gộp tài khoản; hãy giữ phiên khách hiện tại để tránh tách dữ liệu.'
+              : 'Supabase chưa thể liên kết email này. Hãy kiểm tra email rồi thử lại.'
+          });
+        }
+        console.error('[UPO Guest Account Link] Supabase HTTP', response.status);
+        return json(res, 502, { error: 'Supabase chưa thể gửi email xác nhận lúc này.' });
+      }
+
+      return json(res, 200, {
+        ok: true,
+        needs_email_confirmation: true,
+        message: 'Đã gửi email xác nhận. Hãy mở email, bấm liên kết xác nhận rồi quay lại UPO để kiểm tra.'
+      });
+    } catch (error) {
+      return json(res, error.status || 500, { error: error.message || 'Không thể liên kết email cho tài khoản khách.' });
+    }
+  }
+
   if (req.method === 'POST' && url.pathname === '/api/auth/login') {
     if (rateLimited(req, 'supabase-login', 8, 60_000)) {
       return json(res, 429, { error: 'Bạn thử đăng nhập quá nhiều lần. Hãy chờ một phút nhé.' });
@@ -1267,7 +1341,7 @@ const server = http.createServer(async (req, res) => {
       refresh_token: session.refresh_token,
       expires_in: session.expires_in,
       token_type: session.token_type || 'bearer',
-      user: session.user ? { id: session.user.id, email: session.user.email } : null
+      user: session.user ? { id: session.user.id, email: session.user.email, is_anonymous: session.user.is_anonymous === true } : null
     });
   }
 
