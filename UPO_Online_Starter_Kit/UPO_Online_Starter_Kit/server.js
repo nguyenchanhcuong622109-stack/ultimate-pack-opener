@@ -188,11 +188,13 @@ function pruneRooms() {
   for (const [code, room] of tradeRooms) { if (room.updatedAt < cutoff) tradeRooms.delete(code); }
 }
 
-async function readBody(req) {
+async function readBody(req, maxBytes = 32 * 1024) {
   let raw = '';
   for await (const chunk of req) {
     raw += chunk;
-    if (raw.length > 32 * 1024) throw Object.assign(new Error('Dữ liệu gửi lên quá lớn.'), { status: 413 });
+    if (Buffer.byteLength(raw, 'utf8') > maxBytes) {
+      throw Object.assign(new Error('Dữ liệu gửi lên quá lớn.'), { status: 413 });
+    }
   }
   if (!raw) return {};
   try { return JSON.parse(raw); }
@@ -1293,6 +1295,156 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true, user: { id: user.id, email: user.email || null } });
     } catch (error) {
       return json(res, error.status || 500, { error: error.message || 'Không thể xác minh tài khoản.' });
+    }
+  }
+
+  // Guest Cloud Save V1: snapshots are isolated by Supabase identity and app environment.
+  // The table is accessed only through the server's secret key; UPO Online Player APIs are not used.
+  if (req.method === 'GET' && url.pathname === '/api/player/cloud-save') {
+    try {
+      const user = await authenticatedSupabaseUser(req);
+      if (rateLimited(req, 'player-cloud-save-read', 90, 60_000, user.id)) {
+        return json(res, 429, { error: 'Đang đồng bộ Cloud Save quá nhanh. Hãy thử lại sau.' });
+      }
+      const rows = await supabaseRestRequest('upo_guest_cloud_saves', {
+        select: 'save_data,revision,updated_at',
+        user_id: 'eq.' + user.id,
+        environment: 'eq.' + UPO_ENVIRONMENT,
+        limit: '1'
+      });
+      const row = Array.isArray(rows) ? rows[0] : null;
+      return json(res, 200, {
+        ok: true,
+        found: !!row,
+        user_id: user.id,
+        environment: UPO_ENVIRONMENT,
+        revision: row ? Number(row.revision) || 0 : 0,
+        updated_at: row ? row.updated_at : null,
+        save_data: row ? row.save_data : null
+      });
+    } catch (error) {
+      const missingTable = /upo_guest_cloud_saves|schema cache|relation .* does not exist/i.test(String(error.message || ''));
+      return json(res, missingTable ? 503 : (error.status || 500), {
+        error: missingTable
+          ? 'Cloud Save chưa được cài đặt trong Supabase. Hãy chạy migration upo_guest_cloud_save_v1.'
+          : (error.message || 'Không thể tải Cloud Save.')
+      });
+    }
+  }
+
+  if (req.method === 'PUT' && url.pathname === '/api/player/cloud-save') {
+    try {
+      const user = await authenticatedSupabaseUser(req);
+      if (rateLimited(req, 'player-cloud-save-write', 30, 60_000, user.id)) {
+        return json(res, 429, { error: 'Đang lưu Cloud Save quá nhanh. Hãy thử lại sau.' });
+      }
+      const body = await readBody(req, 3 * 1024 * 1024);
+      const saveData = body && body.save_data;
+      const expectedRevision = Number(body && body.expected_revision);
+      if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+        return json(res, 400, { error: 'Phiên bản Cloud Save không hợp lệ.' });
+      }
+      if (!saveData || typeof saveData !== 'object' || Array.isArray(saveData) ||
+          !Array.isArray(saveData.collection) || saveData.collection.length > 20000) {
+        return json(res, 400, { error: 'Dữ liệu save UPO không đúng định dạng.' });
+      }
+      let serialized;
+      try { serialized = JSON.stringify(saveData); }
+      catch { return json(res, 400, { error: 'Không thể đọc dữ liệu save UPO.' }); }
+      if (Buffer.byteLength(serialized, 'utf8') > 2.5 * 1024 * 1024) {
+        return json(res, 413, { error: 'Cloud Save vượt quá dung lượng cho phép (2,5 MB).' });
+      }
+
+      const identityQuery = {
+        select: 'save_data,revision,updated_at',
+        user_id: 'eq.' + user.id,
+        environment: 'eq.' + UPO_ENVIRONMENT,
+        limit: '1'
+      };
+      const readLatest = async () => {
+        const rows = await supabaseRestRequest('upo_guest_cloud_saves', identityQuery);
+        const row = Array.isArray(rows) ? rows[0] : null;
+        return row ? {
+          found: true,
+          revision: Number(row.revision) || 0,
+          updated_at: row.updated_at,
+          save_data: row.save_data
+        } : { found: false, revision: 0, updated_at: null, save_data: null };
+      };
+
+      if (expectedRevision === 0) {
+        let created;
+        try {
+          created = await supabaseRestRequest('upo_guest_cloud_saves', {}, {
+            method: 'POST',
+            prefer: 'return=representation',
+            body: {
+              user_id: user.id,
+              environment: UPO_ENVIRONMENT,
+              save_data: saveData,
+              revision: 1
+            }
+          });
+        } catch (error) {
+          if (error.status !== 409) throw error;
+          const latest = await readLatest();
+          return json(res, 409, {
+            ok: false,
+            code: 'save_conflict',
+            error: 'Cloud Save đã được cập nhật ở một phiên khác.',
+            cloud_save: latest
+          });
+        }
+        const row = Array.isArray(created) ? created[0] : null;
+        if (!row) {
+          const latest = await readLatest();
+          return json(res, 409, {
+            ok: false,
+            code: 'save_conflict',
+            error: 'Cloud Save đã được tạo ở một phiên khác.',
+            cloud_save: latest
+          });
+        }
+        return json(res, 200, {
+          ok: true, revision: Number(row.revision) || 1, updated_at: row.updated_at,
+          user_id: user.id, environment: UPO_ENVIRONMENT
+        });
+      }
+
+      const updated = await supabaseRestRequest('upo_guest_cloud_saves', {
+        user_id: 'eq.' + user.id,
+        environment: 'eq.' + UPO_ENVIRONMENT,
+        revision: 'eq.' + expectedRevision
+      }, {
+        method: 'PATCH',
+        prefer: 'return=representation',
+        body: {
+          save_data: saveData,
+          revision: expectedRevision + 1,
+          updated_at: new Date().toISOString()
+        }
+      });
+      const row = Array.isArray(updated) ? updated[0] : null;
+      if (!row) {
+        const latest = await readLatest();
+        return json(res, 409, {
+          ok: false,
+          code: 'save_conflict',
+          error: 'Có bản Cloud Save mới hơn. UPO đang giữ nguyên bản lưu trên thiết bị này để tránh ghi đè.',
+          cloud_save: latest
+        });
+      }
+      return json(res, 200, {
+        ok: true, revision: Number(row.revision) || expectedRevision + 1, updated_at: row.updated_at,
+        user_id: user.id, environment: UPO_ENVIRONMENT
+      });
+    } catch (error) {
+      const missingTable = /upo_guest_cloud_saves|schema cache|relation .* does not exist/i.test(String(error.message || ''));
+      return json(res, missingTable ? 503 : (error.status || 500), {
+        error: missingTable
+          ? 'Cloud Save chưa được cài đặt trong Supabase. Hãy chạy migration upo_guest_cloud_save_v1.'
+          : (error.message || 'Không thể lưu Cloud Save.')
+      });
     }
   }
 
