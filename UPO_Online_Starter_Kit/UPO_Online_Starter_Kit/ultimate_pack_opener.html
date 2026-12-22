@@ -1092,7 +1092,7 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
     <div class="player-service-stack">
      <section class="player-service-subpanel">
       
-      <p class="tiny">Một ô nhập mã dùng chung. Mỗi mã chỉ nhận thưởng một lần và phải còn trong thời hạn.</p>
+      <p class="tiny">Một ô nhập mã dùng chung. Mỗi mã chỉ nhận thưởng một lần và phải còn trong thời hạn. Khách có thể đổi mã bằng phiên khách tự tạo; phần thưởng khách gắn với trình duyệt hiện tại.</p>
       <div class="culture-code-row"><input id="cultureCodeInput" type="text" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="NHẬP REDEEM CODE" aria-label="Redeem Code"><button id="cultureCodeRedeem" type="button">REDEEM</button></div>
       <div id="cultureCodeStatus" class="culture-status" aria-live="polite">Nhập Redeem Code rồi nhấn REDEEM.</div>
      </section>
@@ -2127,12 +2127,16 @@ async function redeemUnifiedCode(){
  const input=$('cultureCodeInput'),status=$('cultureCodeStatus');
  const code=String(input?.value||'').trim().toUpperCase();
  if(!code){if(status)status.textContent='Hãy nhập Redeem Code trước.';return;}
- if(!readPlayerSession()){if(status)status.textContent='🔐 Hãy đăng nhập tài khoản UPO để đổi mã do Admin phát hành.';return;}
  try{
+  // Guests receive a temporary Supabase anonymous session, just like server-gift claims.
+  // The same server RPC still enforces one claim per player and the code's global usage limit.
+  const session=await ensureGuestPlayerSession();
+  const guest=!!(session?.is_guest||session?.user?.is_anonymous);
+  if(status)status.textContent=guest?'Đang tạo phiên khách và kiểm tra Redeem Code...':'Đang kiểm tra Redeem Code...';
   const data=await playerApiRequest('/api/player/redeem',{method:'POST',body:{code}});
   input.value='';
   await syncServerPlayerRewards(false);
-  if(status)status.textContent='✅ Đã đổi '+code+' · '+playerRewardText(data.claim);
+  if(status)status.textContent='✅ Đã đổi '+code+' · '+playerRewardText(data.claim)+(guest?' · Phiên khách tạm thời':'');
   toast('🎟️ Redeem Code thành công!');
  }catch(error){if(status)status.textContent='❌ '+error.message;}
 }
