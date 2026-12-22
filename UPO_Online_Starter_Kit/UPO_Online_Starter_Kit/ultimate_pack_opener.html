@@ -1146,7 +1146,7 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
    <details class="upo-more-details"><summary><span>💾 SAO LƯU & KHÔI PHỤC</span><small>Backup JSON · Save Protection</small></summary>
 <section class="panel section" id="backupPanel">
   <h2>💾 SAO LƯU & KHÔI PHỤC DỮ LIỆU</h2>
-  <div class="backup-note">Game tự lưu trên trình duyệt này. Để giữ bộ sưu tập lâu dài hoặc chuyển sang PC/điện thoại khác, hãy xuất file sao lưu JSON và cất trong Google Drive, USB hoặc nơi an toàn. Khi cần, nhập file đó để khôi phục xu, thẻ, XP, nhiệm vụ, boss và thành tích. Sao lưu không tự đồng bộ giữa các thiết bị.</div>
+  <div class="backup-note">Game tiếp tục lưu cục bộ và có bản dự phòng IndexedDB. Khi có phiên UPO (kể cả Khách), Cloud Save sẽ tự đồng bộ toàn bộ tiến trình hiện tại lên máy chủ. Phiên khách chỉ khôi phục được khi còn giữ phiên khách trên trình duyệt này; xóa dữ liệu trình duyệt hoặc kết thúc phiên có thể làm mất quyền truy cập. Chuyển thiết bị cần liên kết tài khoản hoặc dùng file Backup JSON.</div>
   <div class="backup-actions" style="margin-top:10px">
    <button class="green" id="exportBackup">⬇️ XUẤT FILE SAO LƯU</button>
    <label class="secondary" style="display:flex;align-items:center;justify-content:center;border-radius:12px;padding:11px 15px;font-weight:900;cursor:pointer">⬆️ KHÔI PHỤC BACKUP<input id="importBackupFile" type="file" accept="application/json,.json" hidden></label>
@@ -1154,6 +1154,7 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
   </div>
   <div class="notice" id="backupNotice" aria-live="polite">Tự động lưu đang bật · Bản sao lưu dự phòng sẽ được tạo trong IndexedDB khi trình duyệt hỗ trợ.</div>
   <div class="tiny" id="saveProtectionStatus" role="status">Đang kiểm tra bộ nhớ an toàn...</div>
+  <div class="tiny" id="guestCloudSaveStatus" role="status" aria-live="polite">Cloud Save: Đang kết nối phiên UPO...</div>
  </section>
    </details>
    <details class="upo-more-details"><summary><span>🛒 CHỢ THẺ HÀNG NGÀY</span><small>Mua thẻ bằng Xu trong game</small></summary>
@@ -1360,16 +1361,118 @@ function eventToday(){try{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asi
 const freshDaily=()=>({date:today(),opened:0,rare:0,sold:0,coopRuns:0,claimed:[]});
 const defaultState=()=>({coins:0,diamonds:0,premiumTickets:0,serverRewardReceipts:[],rival:{lastClaimDate:'',loginStreak:0,selectedCardIds:[]},weekend129:{claimedGifts:[],redeemed:false},event127:{claimedGifts:[],redeemedCodes:[],claimedMissions:[],baseline:null},culture2026:{cultureCoins:0,claimedGift:false,redeemed:false,claimedMissions:[],baseline:null,dongSonOwned:false,expired:false},profile:{name:'UPO PLAYER',avatar:'👑',frame:'classic',equippedTitle:'TÂN BINH',unlockedTitles:[],showcaseIds:[]},settings:{music:false,sfx:true,packAudio:true,muteAll:false,volume:65},starterGiftClaimed:false,evolutionCount:0,completedTradeCodes:[],coopBossWins:0,opened:0,xp:0,collection:[],pityLegend:0,pityMythic:0,bestPull:null,battles:0,wins:0,daily:freshDaily(),selectedPack:'pokemon',market:null,raid:null,bossRaids:null,selectedBoss:'pokemon',bossWins:0,tradeCount:0,exchangePoints:{pokemon:0,football:0,meme:0,basketball:0,anime_heroes:0,supercar:0},pvpStats:{wins:0,losses:0,draws:0,streak:0,bestStreak:0,rating:1000,history:[]}});
 let state=defaultState(),busy=false;
-function load(){
+function applyLoadedState(old){
+ if(!old||typeof old!=='object'||!Array.isArray(old.collection))throw new Error('Save UPO không hợp lệ.');
+ state={...defaultState(),...old};state.serverRewardReceipts=Array.isArray(old.serverRewardReceipts)?old.serverRewardReceipts.slice(-5000):[];state.diamonds=Math.max(0,Math.floor(Number(old.diamonds)||0));state.event127={...defaultState().event127,...(old.event127||{})};state.culture2026={...defaultState().culture2026,...(old.culture2026||{})};state.culture2026.claimedMissions=Array.isArray(state.culture2026.claimedMissions)?state.culture2026.claimedMissions:[];state.weekend129={...defaultState().weekend129,...(old.weekend129||{})};state.weekend129.claimedGifts=Array.isArray(state.weekend129.claimedGifts)?state.weekend129.claimedGifts:[];state.premiumTickets=Math.max(0,Math.floor(Number(old.premiumTickets)||0));state.profile={...defaultState().profile,...(old.profile||{})};state.profile.unlockedTitles=Array.isArray(state.profile.unlockedTitles)?state.profile.unlockedTitles:[];state.profile.showcaseIds=Array.isArray(state.profile.showcaseIds)?state.profile.showcaseIds.slice(0,3):[];state.settings={...defaultState().settings,...(old.settings||{})};state.collection=old.collection;state.collection.forEach(c=>{if(!c)return;c.power=Math.max(10,Math.min(MAX_POWER,Math.round(Number(c.power)||50)));if(!c.variant)c.variant='Normal';c.fav=!!c.fav;c.favorite=!!c.favorite;if(!Number.isInteger(c.starLevel))c.starLevel=1;c.starLevel=Math.max(1,Math.min(MAX_EVOLUTION,Number(c.starLevel)||1));if(!Number.isFinite(Number(c.basePower)))c.basePower=Math.max(10,Math.min(MAX_POWER,Math.round(Number(c.power)||50)));if(c.rarity==='Limited'&&Number(c.power)===400){c.power=MAX_POWER;c.basePower=MAX_POWER;}if(c.evolutionLevel==null)c.evolutionLevel=c.starLevel;});state.exchangePoints={...defaultState().exchangePoints,...(old.exchangePoints||{})};state.daily=old.daily&&old.daily.date===today()?old.daily:freshDaily();state.pvpStats={...defaultState().pvpStats,...(old.pvpStats||{})};if(!Array.isArray(state.pvpStats.history))state.pvpStats.history=[];
+}
+function load(snapshotOverride=null){
+ if(snapshotOverride&&typeof snapshotOverride==='object'){applyLoadedState(snapshotOverride);return true;}
  const keys=['ultimatePackOpener_v12','ultimatePackOpener_v9','ultimatePackOpener_v8','ultimatePackOpener_v7','ultimatePackOpener_v5','ultimatePackOpener_v3'];
- for(const key of keys){try{const raw=localStorage.getItem(key);if(!raw)continue;const old=JSON.parse(raw);if(!old||typeof old!=='object'||!Array.isArray(old.collection))continue;state={...defaultState(),...old};state.serverRewardReceipts=Array.isArray(old.serverRewardReceipts)?old.serverRewardReceipts.slice(-5000):[];state.diamonds=Math.max(0,Math.floor(Number(old.diamonds)||0));state.event127={...defaultState().event127,...(old.event127||{})};state.culture2026={...defaultState().culture2026,...(old.culture2026||{})};state.culture2026.claimedMissions=Array.isArray(state.culture2026.claimedMissions)?state.culture2026.claimedMissions:[];state.weekend129={...defaultState().weekend129,...(old.weekend129||{})};state.weekend129.claimedGifts=Array.isArray(state.weekend129.claimedGifts)?state.weekend129.claimedGifts:[];state.premiumTickets=Math.max(0,Math.floor(Number(old.premiumTickets)||0));state.profile={...defaultState().profile,...(old.profile||{})};state.profile.unlockedTitles=Array.isArray(state.profile.unlockedTitles)?state.profile.unlockedTitles:[];state.profile.showcaseIds=Array.isArray(state.profile.showcaseIds)?state.profile.showcaseIds.slice(0,3):[];state.settings={...defaultState().settings,...(old.settings||{})};state.collection=old.collection;state.collection.forEach(c=>{if(!c)return;c.power=Math.max(10,Math.min(MAX_POWER,Math.round(Number(c.power)||50)));if(!c.variant)c.variant='Normal';c.fav=!!c.fav;c.favorite=!!c.favorite;if(!Number.isInteger(c.starLevel))c.starLevel=1;c.starLevel=Math.max(1,Math.min(MAX_EVOLUTION,Number(c.starLevel)||1));if(!Number.isFinite(Number(c.basePower)))c.basePower=Math.max(10,Math.min(MAX_POWER,Math.round(Number(c.power)||50)));if(c.rarity==='Limited'&&Number(c.power)===400){c.power=MAX_POWER;c.basePower=MAX_POWER;}if(c.evolutionLevel==null)c.evolutionLevel=c.starLevel;});state.exchangePoints={...defaultState().exchangePoints,...(old.exchangePoints||{})};state.daily=old.daily&&old.daily.date===today()?old.daily:freshDaily();state.pvpStats={...defaultState().pvpStats,...(old.pvpStats||{})};if(!Array.isArray(state.pvpStats.history))state.pvpStats.history=[];return;}catch(e){console.warn('Save lỗi ở khóa '+key,e);}}
+ for(const key of keys){try{const raw=localStorage.getItem(key);if(!raw)continue;const old=JSON.parse(raw);if(!old||typeof old!=='object'||!Array.isArray(old.collection))continue;applyLoadedState(old);return true;}catch(e){console.warn('Save lỗi ở khóa '+key,e);}}
+ return false;
 }
 const SAVE_VAULT_DB='upo_save_vault_12_3';let saveVaultPromise=null,saveVaultTimer=null;
 function openSaveVault(){if(!('indexedDB' in window))return Promise.resolve(null);if(saveVaultPromise)return saveVaultPromise;saveVaultPromise=new Promise((resolve,reject)=>{const req=indexedDB.open(SAVE_VAULT_DB,1);req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('snapshots'))db.createObjectStore('snapshots',{keyPath:'key'});};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error('IndexedDB không khả dụng'));});return saveVaultPromise;}
 function queueSaveVault(snapshot){if(!('indexedDB' in window))return;clearTimeout(saveVaultTimer);saveVaultTimer=setTimeout(async()=>{try{const db=await openSaveVault();if(!db)return;const tx=db.transaction('snapshots','readwrite');const store=tx.objectStore('snapshots');const get=store.get('current');let hasPrevious=false;get.onsuccess=()=>{const previous=get.result;if(previous&&previous.data&&previous.data!==snapshot){hasPrevious=true;store.put({key:'previous',data:previous.data,savedAt:previous.savedAt||new Date().toISOString()});}store.put({key:'current',data:snapshot,savedAt:new Date().toISOString()});};tx.oncomplete=()=>{const status=$('saveProtectionStatus');if(status)status.textContent='✅ Save chính + bản dự phòng IndexedDB đang hoạt động.';const restore=$('restoreAutoSave');if(restore)restore.disabled=!hasPrevious;};tx.onerror=()=>{const status=$('saveProtectionStatus');if(status)status.textContent='⚠️ Save chính vẫn nằm trong trình duyệt; bản dự phòng chưa cập nhật được.';};}catch(e){const status=$('saveProtectionStatus');if(status)status.textContent='⚠️ Trình duyệt không hỗ trợ kho dự phòng. Hãy xuất Backup JSON định kỳ.';}},1200);}
 async function readSaveVault(key){const db=await openSaveVault();if(!db)return null;return new Promise((resolve,reject)=>{const tx=db.transaction('snapshots','readonly');const req=tx.objectStore('snapshots').get(key);req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>reject(req.error);});}
 async function initSaveProtection(){const status=$('saveProtectionStatus'),restore=$('restoreAutoSave');try{const db=await openSaveVault();if(!db){if(status)status.textContent='Trình duyệt không hỗ trợ bản dự phòng tự động. Hãy xuất Backup JSON định kỳ.';return;}const previous=await readSaveVault('previous');if(restore)restore.disabled=!previous?.data;if(status)status.textContent=previous?.data?'✅ Kho dự phòng đã sẵn sàng; có thể khôi phục bản save trước đó.':'✅ Bảo vệ save đã bật; bản dự phòng sẽ được tạo sau lần lưu kế tiếp.';}catch(e){if(status)status.textContent='⚠️ Không mở được kho dự phòng. Backup JSON vẫn dùng bình thường.';}}
-function save(){try{const snapshot=JSON.stringify(state);localStorage.setItem('ultimatePackOpener_v12',snapshot);queueSaveVault(snapshot);const notice=$('backupNotice');if(notice&&notice.textContent.startsWith('Tự động lưu'))notice.textContent='✅ Tự động lưu trên trình duyệt đang bật · Có bản dự phòng IndexedDB khi trình duyệt hỗ trợ.';}catch(e){console.warn('Không thể lưu tiến trình trên trình duyệt',e);toast('⚠️ Bộ nhớ trình duyệt đầy. Hãy xuất file backup!');const status=$('saveProtectionStatus');if(status)status.textContent='⚠️ Save mới không ghi được. Hãy xuất Backup JSON ngay.';}}
+function save(){try{const snapshot=JSON.stringify(state);localStorage.setItem('ultimatePackOpener_v12',snapshot);queueSaveVault(snapshot);if(guestCloudSaveBootstrapping&&!guestCloudSaveApplying)guestCloudSaveDirtyDuringBootstrap=true;if(guestCloudSaveReady&&!guestCloudSaveApplying){const meta=readGuestCloudSaveMeta();writeGuestCloudSaveMeta({...meta,user_id:guestCloudSaveUserId,cloud_revision:guestCloudSaveRevision,local_saved_at:Date.now()});scheduleGuestCloudSave(snapshot);}const notice=$('backupNotice');if(notice&&notice.textContent.startsWith('Tự động lưu'))notice.textContent='✅ Tự động lưu trên thiết bị + IndexedDB; Cloud Save đồng bộ khi có mạng.';}catch(e){console.warn('Không thể lưu tiến trình trên trình duyệt',e);toast('⚠️ Bộ nhớ trình duyệt đầy. Hãy xuất file backup!');const status=$('saveProtectionStatus');if(status)status.textContent='⚠️ Save mới không ghi được. Hãy xuất Backup JSON ngay.';}}
+
+const GUEST_CLOUD_SAVE_META_KEY='upo_guest_cloud_save_meta_v1';
+let guestCloudSaveReady=false,guestCloudSaveBootstrapping=false,guestCloudSaveDirtyDuringBootstrap=false;
+let guestCloudSaveApplying=false,guestCloudSaveBusy=false,guestCloudSaveTimer=null,guestCloudSavePendingSnapshot='';
+let guestCloudSaveUserId='',guestCloudSaveRevision=0;
+function readGuestCloudSaveMeta(){try{const raw=localStorage.getItem(GUEST_CLOUD_SAVE_META_KEY);return raw?JSON.parse(raw):null;}catch{return null;}}
+function writeGuestCloudSaveMeta(meta){try{localStorage.setItem(GUEST_CLOUD_SAVE_META_KEY,JSON.stringify(meta));}catch{}}
+function setGuestCloudSaveStatus(message){const node=$('guestCloudSaveStatus');if(node)node.textContent=message;}
+function applyGuestCloudSaveData(data){
+ if(!data||typeof data!=='object'||!Array.isArray(data.collection))throw new Error('Bản Cloud Save không đúng định dạng.');
+ guestCloudSaveApplying=true;
+ try{
+  load(data);
+  const snapshot=JSON.stringify(state);
+  localStorage.setItem('ultimatePackOpener_v12',snapshot);
+  queueSaveVault(snapshot);
+  renderAll();
+ }finally{guestCloudSaveApplying=false;}
+}
+function scheduleGuestCloudSave(snapshot){
+ if(!guestCloudSaveReady||guestCloudSaveApplying)return;
+ guestCloudSavePendingSnapshot=snapshot;
+ clearTimeout(guestCloudSaveTimer);
+ guestCloudSaveTimer=setTimeout(()=>{flushGuestCloudSave().catch(error=>console.warn('[UPO Cloud Save]',error));},3500);
+}
+async function flushGuestCloudSave(){
+ clearTimeout(guestCloudSaveTimer);
+ if(!guestCloudSaveReady||guestCloudSaveBusy||!guestCloudSavePendingSnapshot)return;
+ const snapshot=guestCloudSavePendingSnapshot;
+ guestCloudSavePendingSnapshot='';
+ guestCloudSaveBusy=true;
+ try{
+  const response=await playerApiRequest('/api/player/cloud-save',{method:'PUT',body:{expected_revision:guestCloudSaveRevision,save_data:JSON.parse(snapshot)}});
+  guestCloudSaveRevision=Number(response.revision)||guestCloudSaveRevision+1;
+  const meta=readGuestCloudSaveMeta()||{};
+  writeGuestCloudSaveMeta({...meta,user_id:guestCloudSaveUserId,cloud_revision:guestCloudSaveRevision});
+  setGuestCloudSaveStatus('✅ Cloud Save đã đồng bộ · '+new Date(response.updated_at||Date.now()).toLocaleTimeString('vi-VN'));
+ }catch(error){
+  if(error.status===409){
+   guestCloudSaveReady=false;
+   guestCloudSavePendingSnapshot='';
+   setGuestCloudSaveStatus('⚠️ Có bản save khác mới hơn trên máy chủ. Bản trên thiết bị này vẫn được giữ; tải lại trang để đồng bộ bản mới nhất.');
+  }else{
+   guestCloudSavePendingSnapshot=guestCloudSavePendingSnapshot||snapshot;
+   setGuestCloudSaveStatus('⚠️ Chưa đồng bộ Cloud Save; bản cục bộ vẫn an toàn. Sẽ thử lại khi có kết nối.');
+  }
+ }finally{
+  guestCloudSaveBusy=false;
+  if(guestCloudSavePendingSnapshot&&guestCloudSaveReady){
+   clearTimeout(guestCloudSaveTimer);
+   guestCloudSaveTimer=setTimeout(()=>{flushGuestCloudSave().catch(error=>console.warn('[UPO Cloud Save]',error));},12000);
+  }
+ }
+}
+async function initGuestCloudSave(){
+ guestCloudSaveReady=false;guestCloudSavePendingSnapshot='';guestCloudSaveBootstrapping=true;guestCloudSaveDirtyDuringBootstrap=false;
+ try{
+  let session=readPlayerSession();
+  if(!session?.access_token)session=await ensureGuestPlayerSession();
+  const auth=await playerApiRequest('/api/auth/me');
+  const userId=String(auth?.user?.id||'');
+  if(!userId)throw new Error('Không xác định được ID phiên UPO để đồng bộ save.');
+  const cloud=await playerApiRequest('/api/player/cloud-save');
+  const meta=readGuestCloudSaveMeta()||{};
+  const cloudSavedAt=Date.parse(cloud.updated_at||'')||0;
+  const localSavedAt=meta.user_id===userId?Math.max(0,Number(meta.local_saved_at)||0):0;
+  guestCloudSaveUserId=userId;
+  guestCloudSaveRevision=Number(cloud.revision)||0;
+  if(cloud.found&&cloud.save_data){
+   if(meta.user_id===userId&&localSavedAt>cloudSavedAt+1000){
+    guestCloudSaveReady=true;
+    writeGuestCloudSaveMeta({...meta,user_id:userId,cloud_revision:guestCloudSaveRevision});
+    scheduleGuestCloudSave(JSON.stringify(state));
+    setGuestCloudSaveStatus('🔄 Có save mới hơn trên thiết bị. Đang tải lên Cloud Save...');
+   }else{
+    applyGuestCloudSaveData(cloud.save_data);
+    writeGuestCloudSaveMeta({user_id:userId,cloud_revision:guestCloudSaveRevision,local_saved_at:cloudSavedAt||Date.now()});
+    guestCloudSaveReady=true;
+    setGuestCloudSaveStatus('✅ Đã khôi phục Cloud Save · '+new Date(cloud.updated_at||Date.now()).toLocaleString('vi-VN'));
+   }
+  }else{
+   guestCloudSaveReady=true;
+   writeGuestCloudSaveMeta({user_id:userId,cloud_revision:0,local_saved_at:Date.now()});
+   scheduleGuestCloudSave(JSON.stringify(state));
+   setGuestCloudSaveStatus('🔄 Đang tạo bản Cloud Save đầu tiên...');
+  }
+  if(guestCloudSaveDirtyDuringBootstrap){
+   guestCloudSaveReady=true;
+   scheduleGuestCloudSave(JSON.stringify(state));
+  }
+  return {ok:true,user_id:userId,revision:guestCloudSaveRevision,guest:!!(session?.is_guest||session?.user?.is_anonymous)};
+ }finally{
+  guestCloudSaveBootstrapping=false;
+ }
+}
+
 function ensureStarterGift(){let marker=false;try{marker=localStorage.getItem('upo_v9_starter_gift_claimed')==='yes';}catch{}if(marker||state.starterGiftClaimed||state.event127?.claimedGifts?.includes('starter-100-coins')){state.starterGiftClaimed=true;try{localStorage.setItem('upo_v9_starter_gift_claimed','yes');}catch{}}}
 function money(n){return Math.floor(n).toLocaleString('vi-VN');}
 function rarityIndex(r){return RARITIES.indexOf(r);}
@@ -1917,7 +2020,7 @@ async function playerApiRequest(path,options={},retried=false){
   throw new Error('Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.');
  }
  const data=await response.json().catch(()=>({}));
- if(!response.ok)throw new Error(data.error||'Yêu cầu tới UPO Server thất bại.');
+ if(!response.ok){const error=new Error(data.error||'Yêu cầu tới UPO Server thất bại.');error.status=response.status;error.data=data;throw error;}
  return data;
 }
 async function ensureGuestPlayerSession(){
@@ -1951,7 +2054,7 @@ function renderPlayerAccount(){
  if(fields)fields.hidden=(logged&&!guest)||recovering;
  const recoveryPanel=$('playerPasswordRecoveryPanel');if(recoveryPanel)recoveryPanel.hidden=!recovering;
  if(controls)controls.hidden=!logged||recovering;
- if(email)email.textContent=guest?'Khách không cần email · dữ liệu khách lưu trên trình duyệt này':(session?.user?.email||'Tài khoản UPO đã đăng nhập');
+ if(email)email.textContent=guest?'Khách tạm thời · Cloud Save gắn với phiên khách trên thiết bị này':(session?.user?.email||'Tài khoản UPO đã đăng nhập');
  const logout=$('playerLogoutButton');if(logout)logout.textContent=guest?'KẾT THÚC PHIÊN KHÁCH':'ĐĂNG XUẤT';
 }
 function playerRewardText(rewards){
@@ -2227,7 +2330,8 @@ async function playerLogin(){
   const data=await response.json().catch(()=>({}));
   if(!response.ok||!data.access_token)throw new Error(data.error||'Không thể đăng nhập UPO.');
   writePlayerSession(data);$('playerAccountPassword').value='';renderPlayerAccount();
-  status.textContent='✅ Đăng nhập thành công. Đang đồng bộ phần thưởng...';
+  status.textContent='✅ Đăng nhập thành công. Đang đồng bộ Cloud Save và phần thưởng...';
+  try{await initGuestCloudSave();}catch(cloudError){setGuestCloudSaveStatus('⚠️ Cloud Save chưa đồng bộ: '+cloudError.message);}
   await syncServerPlayerRewards(true);await loadServerGifts();
  }catch(error){status.textContent='❌ '+error.message;}
  finally{$('playerLoginButton').disabled=false;}
@@ -2242,7 +2346,7 @@ async function playerSignup(){
   const response=await fetch('/api/auth/signup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password}),cache:'no-store'});
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(data.error||'Không thể tạo tài khoản UPO.');
-  if(data.access_token){writePlayerSession(data);renderPlayerAccount();await syncServerPlayerRewards(true);await loadServerGifts();}
+  if(data.access_token){writePlayerSession(data);renderPlayerAccount();try{await initGuestCloudSave();}catch(cloudError){setGuestCloudSaveStatus('⚠️ Cloud Save chưa đồng bộ: '+cloudError.message);}await syncServerPlayerRewards(true);await loadServerGifts();}
   else status.textContent='✅ Đã tạo tài khoản. Hãy kiểm tra email để xác nhận, sau đó đăng nhập.';
   $('playerAccountPassword').value='';
  }catch(error){status.textContent='❌ '+error.message;}
@@ -2250,10 +2354,12 @@ async function playerSignup(){
 }
 async function playerLogout(){
  const session=readPlayerSession(),wasGuest=!!(session?.is_guest||session?.user?.is_anonymous);
+ if(wasGuest&&!confirm('Kết thúc phiên khách sẽ làm mất khóa truy cập Cloud Save của phiên này. Bạn nên nâng cấp/liên kết tài khoản trước khi kết thúc. Tiếp tục?'))return;
+ if(wasGuest){save();await flushGuestCloudSave();}
  try{if(session?.access_token)await fetch('/api/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+session.access_token},cache:'no-store'});}catch{}
  clearPlayerSession();renderPlayerAccount();await loadServerGifts();
  $('playerAccountStatus').textContent=wasGuest
-  ?'Đã kết thúc phiên khách. Phần thưởng đã đồng bộ vào save trên trình duyệt này; hồ sơ Online khách không thể khôi phục nếu xóa dữ liệu trình duyệt.'
+  ?'Đã kết thúc phiên khách. Cloud Save vẫn nằm trên máy chủ nhưng không thể khôi phục nếu mất phiên khách; hãy giữ file Backup JSON nếu cần.'
   :'Đã đăng xuất. Tiến trình local của bạn vẫn được giữ nguyên.';
 }
 let playerSyncInterval=null;
@@ -2273,22 +2379,22 @@ function setupPlayerAccount(){
  playerSyncInterval=setInterval(async()=>{if(document.hidden||!readPlayerSession())return;try{await syncServerPlayerRewards(false);await loadServerGifts();}catch(error){console.warn('[UPO Player Sync]',error);}},60000);
 }
 async function restorePlayerAccountSession(){
- const session=readPlayerSession();renderPlayerAccount();
+ let session=readPlayerSession();renderPlayerAccount();
  await Promise.all([loadPublisherNews(),loadServerGifts()]);
- if(!session)return;
- try{await playerApiRequest('/api/auth/me');}
- catch(error){
-  const status=$('playerAccountStatus');
-  if(!readPlayerSession()){if(status)status.textContent='Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để nhận quà server.';}
-  else if(status)status.textContent='Chưa thể xác minh phiên đăng nhập: '+error.message;
-  renderPlayerAccount();renderServerGiftList([]);return;
- }
  try{
-  await syncServerPlayerRewards(true);
-  await loadServerGifts();
+  if(!session?.access_token)session=await ensureGuestPlayerSession();
+  await initGuestCloudSave();
  }catch(error){
   const status=$('playerAccountStatus');
-  if(status)status.textContent='✅ Đã đăng nhập. Nhưng chưa thể tải phần thưởng server: '+error.message;
+  if(status)status.textContent='⚠️ Cloud Save chưa sẵn sàng: '+error.message+' · Save trên thiết bị vẫn hoạt động.';
+  setGuestCloudSaveStatus('⚠️ Cloud Save chưa đồng bộ; save cục bộ và IndexedDB vẫn được giữ.');
+  if(!readPlayerSession()){renderPlayerAccount();return;}
+ }
+ try{
+  if(readPlayerSession()){await syncServerPlayerRewards(true);await loadServerGifts();}
+ }catch(error){
+  const status=$('playerAccountStatus');
+  if(status)status.textContent='✅ Phiên UPO đã mở. Nhưng chưa thể tải phần thưởng server: '+error.message;
  }
 }
 
@@ -2583,7 +2689,7 @@ function setupExchangeCenter(){
  renderTriplePikachuExchange();
 }
 
-load();loadServerEconomy().catch(error=>console.warn('[UPO Economy] Chưa tải được cấu hình Admin:',error));restorePlayerAccountSession().catch(error=>console.warn('[UPO Player Sync]',error));ensureWeekend129State();guideSetup();initPerformanceMode();$('performanceMode').addEventListener('change',e=>applyPerformanceMode(e.target.value));if(!state.daily||state.daily.date!==today())state.daily=freshDaily();if(!state.market||state.market.date!==today())state.market=freshMarket();migrateBossRaids();ensureStarterGift();choosePack(state.selectedPack in DATA?state.selectedPack:'pokemon');renderAll();save();restorePlayerTradeSession();initSaveProtection();document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});window.addEventListener('pagehide',save);
+load();loadServerEconomy().catch(error=>console.warn('[UPO Economy] Chưa tải được cấu hình Admin:',error));restorePlayerAccountSession().catch(error=>console.warn('[UPO Player Sync]',error));ensureWeekend129State();guideSetup();initPerformanceMode();$('performanceMode').addEventListener('change',e=>applyPerformanceMode(e.target.value));if(!state.daily||state.daily.date!==today())state.daily=freshDaily();if(!state.market||state.market.date!==today())state.market=freshMarket();migrateBossRaids();ensureStarterGift();choosePack(state.selectedPack in DATA?state.selectedPack:'pokemon');renderAll();save();restorePlayerTradeSession();initSaveProtection();document.addEventListener('visibilitychange',()=>{if(document.hidden){save();flushGuestCloudSave().catch(error=>console.warn('[UPO Cloud Save]',error));}});window.addEventListener('pagehide',()=>{save();flushGuestCloudSave().catch(error=>console.warn('[UPO Cloud Save]',error));});
 
 
 // ---------------- PvP 8.0: rank, rarity skills and rewards ----------------
