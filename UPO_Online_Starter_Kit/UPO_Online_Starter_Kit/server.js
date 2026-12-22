@@ -1164,6 +1164,64 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, { ok: true, message: 'Mật khẩu đã được cập nhật.' });
   }
 
+  if (req.method === 'POST' && url.pathname === '/api/auth/guest/migrate') {
+    try {
+      const targetUser = await authenticatedSupabaseUser(req);
+      if (targetUser.is_anonymous !== false) {
+        return json(res, 403, { error: 'Hãy đăng nhập vào tài khoản UPO có sẵn trước khi chuyển dữ liệu khách.' });
+      }
+      if (rateLimited(req, 'supabase-guest-migrate-target', 2, 15 * 60_000, targetUser.id)) {
+        return json(res, 429, { error: 'Tài khoản này vừa thực hiện chuyển dữ liệu. Hãy thử lại sau.' });
+      }
+
+      const body = await readBody(req);
+      const guestToken = typeof body.guest_access_token === 'string' ? body.guest_access_token : '';
+      if (!guestToken || guestToken.length > 8192) {
+        return json(res, 400, { error: 'Phiên khách cần chuyển không hợp lệ hoặc đã hết hạn.' });
+      }
+
+      // Verify the source guest session independently. Never accept a client-supplied source user ID.
+      const guestUser = await supabaseAuthUser(guestToken);
+      if (guestUser.is_anonymous !== true || guestUser.id === targetUser.id) {
+        return json(res, 403, { error: 'Không thể xác minh đúng cặp tài khoản khách và tài khoản đích.' });
+      }
+      if (rateLimited(req, 'supabase-guest-migrate-source', 1, 60 * 60_000, guestUser.id)) {
+        return json(res, 429, { error: 'Phiên khách này đã gửi yêu cầu chuyển dữ liệu gần đây.' });
+      }
+
+      let migration;
+      try {
+        migration = await supabaseRestRequest('rpc/upo_merge_anonymous_account_v1', {}, {
+          method: 'POST',
+          body: {
+            p_source_user_id: guestUser.id,
+            p_target_user_id: targetUser.id
+          }
+        });
+      } catch (error) {
+        const message = String(error.message || '');
+        if (/upo_merge_anonymous_account_v1|schema cache|function .* does not exist/i.test(message)) {
+          return json(res, 503, { error: 'Máy chủ dữ liệu chưa cài UPO Guest Account Merge V1. Chưa có dữ liệu nào bị chuyển.' });
+        }
+        if (/account_migration_already_used|upo_account_migrations_target_user_id_key|upo_account_migrations_pkey/i.test(message)) {
+          return json(res, 409, { error: 'Tài khoản khách hoặc tài khoản đích đã được dùng trong một lần chuyển khác. UPO đã chặn để tránh nhân đôi dữ liệu.' });
+        }
+        throw error;
+      }
+
+      if (!migration || migration.ok !== true) {
+        return json(res, 409, { error: 'UPO chưa xác nhận hoàn tất chuyển dữ liệu. Phiên khách vẫn được giữ nguyên.' });
+      }
+      return json(res, 200, {
+        ok: true,
+        migration: migration.summary || {},
+        already_migrated: migration.already_migrated === true
+      });
+    } catch (error) {
+      return json(res, error.status || 500, { error: error.message || 'Không thể chuyển dữ liệu khách sang tài khoản UPO.' });
+    }
+  }
+
   if (req.method === 'POST' && url.pathname === '/api/auth/guest/link-email') {
     try {
       const user = await authenticatedSupabaseUser(req);
