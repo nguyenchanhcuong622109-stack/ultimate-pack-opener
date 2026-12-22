@@ -1376,12 +1376,12 @@ function openSaveVault(){if(!('indexedDB' in window))return Promise.resolve(null
 function queueSaveVault(snapshot){if(!('indexedDB' in window))return;clearTimeout(saveVaultTimer);saveVaultTimer=setTimeout(async()=>{try{const db=await openSaveVault();if(!db)return;const tx=db.transaction('snapshots','readwrite');const store=tx.objectStore('snapshots');const get=store.get('current');let hasPrevious=false;get.onsuccess=()=>{const previous=get.result;if(previous&&previous.data&&previous.data!==snapshot){hasPrevious=true;store.put({key:'previous',data:previous.data,savedAt:previous.savedAt||new Date().toISOString()});}store.put({key:'current',data:snapshot,savedAt:new Date().toISOString()});};tx.oncomplete=()=>{const status=$('saveProtectionStatus');if(status)status.textContent='✅ Save chính + bản dự phòng IndexedDB đang hoạt động.';const restore=$('restoreAutoSave');if(restore)restore.disabled=!hasPrevious;};tx.onerror=()=>{const status=$('saveProtectionStatus');if(status)status.textContent='⚠️ Save chính vẫn nằm trong trình duyệt; bản dự phòng chưa cập nhật được.';};}catch(e){const status=$('saveProtectionStatus');if(status)status.textContent='⚠️ Trình duyệt không hỗ trợ kho dự phòng. Hãy xuất Backup JSON định kỳ.';}},1200);}
 async function readSaveVault(key){const db=await openSaveVault();if(!db)return null;return new Promise((resolve,reject)=>{const tx=db.transaction('snapshots','readonly');const req=tx.objectStore('snapshots').get(key);req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>reject(req.error);});}
 async function initSaveProtection(){const status=$('saveProtectionStatus'),restore=$('restoreAutoSave');try{const db=await openSaveVault();if(!db){if(status)status.textContent='Trình duyệt không hỗ trợ bản dự phòng tự động. Hãy xuất Backup JSON định kỳ.';return;}const previous=await readSaveVault('previous');if(restore)restore.disabled=!previous?.data;if(status)status.textContent=previous?.data?'✅ Kho dự phòng đã sẵn sàng; có thể khôi phục bản save trước đó.':'✅ Bảo vệ save đã bật; bản dự phòng sẽ được tạo sau lần lưu kế tiếp.';}catch(e){if(status)status.textContent='⚠️ Không mở được kho dự phòng. Backup JSON vẫn dùng bình thường.';}}
-function save(){try{const snapshot=JSON.stringify(state);localStorage.setItem('ultimatePackOpener_v12',snapshot);queueSaveVault(snapshot);if(guestCloudSaveBootstrapping&&!guestCloudSaveApplying)guestCloudSaveDirtyDuringBootstrap=true;if(guestCloudSaveReady&&!guestCloudSaveApplying){const meta=readGuestCloudSaveMeta();writeGuestCloudSaveMeta({...meta,user_id:guestCloudSaveUserId,cloud_revision:guestCloudSaveRevision,local_saved_at:Date.now()});scheduleGuestCloudSave(snapshot);}const notice=$('backupNotice');if(notice&&notice.textContent.startsWith('Tự động lưu'))notice.textContent='✅ Tự động lưu trên thiết bị + IndexedDB; Cloud Save đồng bộ khi có mạng.';}catch(e){console.warn('Không thể lưu tiến trình trên trình duyệt',e);toast('⚠️ Bộ nhớ trình duyệt đầy. Hãy xuất file backup!');const status=$('saveProtectionStatus');if(status)status.textContent='⚠️ Save mới không ghi được. Hãy xuất Backup JSON ngay.';}}
+function save(){try{const snapshot=JSON.stringify(state);localStorage.setItem('ultimatePackOpener_v12',snapshot);queueSaveVault(snapshot);if(guestCloudSaveBootstrapping&&!guestCloudSaveApplying){guestCloudSaveDirtyDuringBootstrap=true;guestCloudSaveBootstrapSnapshot=snapshot;}if(guestCloudSaveReady&&!guestCloudSaveApplying){const meta=readGuestCloudSaveMeta();writeGuestCloudSaveMeta({...meta,user_id:guestCloudSaveUserId,cloud_revision:guestCloudSaveRevision,local_saved_at:Date.now()});scheduleGuestCloudSave(snapshot);}const notice=$('backupNotice');if(notice&&notice.textContent.startsWith('Tự động lưu'))notice.textContent='✅ Tự động lưu trên thiết bị + IndexedDB; Cloud Save đồng bộ khi có mạng.';}catch(e){console.warn('Không thể lưu tiến trình trên trình duyệt',e);toast('⚠️ Bộ nhớ trình duyệt đầy. Hãy xuất file backup!');const status=$('saveProtectionStatus');if(status)status.textContent='⚠️ Save mới không ghi được. Hãy xuất Backup JSON ngay.';}}
 
 const GUEST_CLOUD_SAVE_META_KEY='upo_guest_cloud_save_meta_v1';
 let guestCloudSaveReady=false,guestCloudSaveBootstrapping=false,guestCloudSaveDirtyDuringBootstrap=false;
 let guestCloudSaveApplying=false,guestCloudSaveBusy=false,guestCloudSaveTimer=null,guestCloudSavePendingSnapshot='';
-let guestCloudSaveUserId='',guestCloudSaveRevision=0;
+let guestCloudSaveBootstrapSnapshot='',guestCloudSaveUserId='',guestCloudSaveRevision=0;
 function readGuestCloudSaveMeta(){try{const raw=localStorage.getItem(GUEST_CLOUD_SAVE_META_KEY);return raw?JSON.parse(raw):null;}catch{return null;}}
 function writeGuestCloudSaveMeta(meta){try{localStorage.setItem(GUEST_CLOUD_SAVE_META_KEY,JSON.stringify(meta));}catch{}}
 function setGuestCloudSaveStatus(message){const node=$('guestCloudSaveStatus');if(node)node.textContent=message;}
@@ -1432,7 +1432,7 @@ async function flushGuestCloudSave(){
  }
 }
 async function initGuestCloudSave(){
- guestCloudSaveReady=false;guestCloudSavePendingSnapshot='';guestCloudSaveBootstrapping=true;guestCloudSaveDirtyDuringBootstrap=false;
+ guestCloudSaveReady=false;guestCloudSavePendingSnapshot='';guestCloudSaveBootstrapSnapshot='';guestCloudSaveBootstrapping=true;guestCloudSaveDirtyDuringBootstrap=false;
  try{
   let session=readPlayerSession();
   if(!session?.access_token)session=await ensureGuestPlayerSession();
@@ -1445,7 +1445,13 @@ async function initGuestCloudSave(){
   const localSavedAt=meta.user_id===userId?Math.max(0,Number(meta.local_saved_at)||0):0;
   guestCloudSaveUserId=userId;
   guestCloudSaveRevision=Number(cloud.revision)||0;
-  if(cloud.found&&cloud.save_data){
+  const changedWhileBootstrapping=guestCloudSaveDirtyDuringBootstrap&&!!guestCloudSaveBootstrapSnapshot;
+  if(changedWhileBootstrapping){
+   guestCloudSaveReady=true;
+   writeGuestCloudSaveMeta({user_id:userId,cloud_revision:guestCloudSaveRevision,local_saved_at:Date.now()});
+   scheduleGuestCloudSave(guestCloudSaveBootstrapSnapshot);
+   setGuestCloudSaveStatus('🔄 Đang lưu thay đổi vừa phát sinh trong lúc kết nối Cloud Save...');
+  }else if(cloud.found&&cloud.save_data){
    if(meta.user_id===userId&&localSavedAt>cloudSavedAt+1000){
     guestCloudSaveReady=true;
     writeGuestCloudSaveMeta({...meta,user_id:userId,cloud_revision:guestCloudSaveRevision});
@@ -1462,10 +1468,6 @@ async function initGuestCloudSave(){
    writeGuestCloudSaveMeta({user_id:userId,cloud_revision:0,local_saved_at:Date.now()});
    scheduleGuestCloudSave(JSON.stringify(state));
    setGuestCloudSaveStatus('🔄 Đang tạo bản Cloud Save đầu tiên...');
-  }
-  if(guestCloudSaveDirtyDuringBootstrap){
-   guestCloudSaveReady=true;
-   scheduleGuestCloudSave(JSON.stringify(state));
   }
   return {ok:true,user_id:userId,revision:guestCloudSaveRevision,guest:!!(session?.is_guest||session?.user?.is_anonymous)};
  }finally{
