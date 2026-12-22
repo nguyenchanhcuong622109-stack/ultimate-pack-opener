@@ -2106,7 +2106,7 @@ async function syncServerPlayerRewards(showNotice=true){
   seen.add(receipt.id);added++;
  }
  state.serverRewardReceipts=[...seen].slice(-5000);
- if(added){save();renderAll();}
+ if(added){save();renderAll();try{window.dispatchEvent(new Event('upo:online-reward-receipts-updated'));}catch{}}
  if(showNotice){
   const total=added?('Đã đồng bộ '+added+' phần thưởng · +'+money(coins)+' Xu · +'+money(diamonds)+' 💎 · +'+money(tickets)+' Vé · '+cards+' thẻ mới.'):'Tài khoản đã đồng bộ. Không có phần thưởng mới.';
   const status=$('playerAccountStatus');if(status)status.textContent='✅ '+total;
@@ -3452,6 +3452,10 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tournamen
   byId('upoOnlineInventoryRefresh')?.addEventListener('click',loadOnlineInventory);
   byId('upoOnlineEvolutionTarget')?.addEventListener('change',renderOnlineEvolution);
   window.addEventListener('upo:online-inventory-updated',loadOnlineInventory);
+  window.addEventListener('upo:online-reward-receipts-updated',()=>{
+    onlineRewardSyncAt=0;
+    loadOnlineInventory();
+  });
   byId('upoOnlineEvolveButton')?.addEventListener('click',async()=>{
     const button=byId('upoOnlineEvolveButton'),cardInstanceId=byId('upoOnlineEvolutionTarget')?.value;
     if(!sessionReady()||!cardInstanceId){if(onlineEvolutionStatus)onlineEvolutionStatus.textContent='Hãy đăng nhập và chọn thẻ Online.';return;}
