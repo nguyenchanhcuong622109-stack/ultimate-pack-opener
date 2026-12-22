@@ -1078,6 +1078,12 @@ header{text-align:center;padding:25px 14px 10px}h1{font-size:clamp(27px,5vw,46px
       <button type="button" id="playerGuestLinkFinishButton">HOÀN TẤT LƯU TÀI KHOẢN</button>
      </div>
      <div id="playerGuestLinkStatus" class="tiny" role="status" aria-live="polite">Phiên khách vẫn được giữ nguyên cho đến khi bạn hoàn tất liên kết.</div>
+     <div class="player-service-subtitle" style="margin-top:12px">📩 EMAIL ĐÃ CÓ TÀI KHOẢN? CHUYỂN DỮ LIỆU VÀO TÀI KHOẢN ĐÓ</div>
+     <p class="tiny">Đăng nhập tài khoản UPO đã tồn tại để chuyển kho thẻ Online, ví server, Pity, lịch sử, quà và nhiệm vụ từ phiên khách. UPO xác minh cả hai phiên trước khi gộp.</p>
+     <input id="playerGuestMergeEmail" type="email" maxlength="254" autocomplete="username" placeholder="Email tài khoản UPO đã có">
+     <input id="playerGuestMergePassword" type="password" maxlength="256" autocomplete="current-password" placeholder="Mật khẩu tài khoản UPO đã có">
+     <button type="button" class="green" id="playerGuestMergeButton">ĐĂNG NHẬP & CHUYỂN DỮ LIỆU KHÁCH</button>
+     <div id="playerGuestMergeStatus" class="tiny" role="status" aria-live="polite">Không thay đổi tài khoản khách cho đến khi xác minh và chuyển dữ liệu thành công.</div>
     </section>
     <button type="button" id="playerSyncButton">🔄 ĐỒNG BỘ QUÀ</button>
     <button type="button" class="secondary" id="playerLogoutButton">ĐĂNG XUẤT</button>
@@ -2387,6 +2393,62 @@ async function playerSignup(){
  }catch(error){status.textContent='❌ '+error.message;}
  finally{$('playerSignupButton').disabled=false;}
 }
+async function playerMigrateGuestToExistingAccount(){
+ const guestSession=readPlayerSession();
+ const status=$('playerGuestMergeStatus'),button=$('playerGuestMergeButton');
+ const email=$('playerGuestMergeEmail').value.trim().toLowerCase();
+ const password=$('playerGuestMergePassword').value;
+ if(!guestSession?.access_token||!(guestSession.is_guest||guestSession.user?.is_anonymous)){
+  status.textContent='Phiên hiện tại không còn là khách. Hãy kiểm tra tài khoản đang đăng nhập.';return;
+ }
+ if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!password){
+  status.textContent='Nhập email và mật khẩu của tài khoản UPO đã có.';return;
+ }
+ button.disabled=true;status.textContent='Đang xác minh tài khoản UPO hiện có...';
+ try{
+  // Authenticate the destination account without replacing the active guest session.
+  const loginResponse=await fetch('/api/auth/login',{
+   method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({email,password}),cache:'no-store'
+  });
+  const targetSession=await loginResponse.json().catch(()=>({}));
+  if(!loginResponse.ok||!targetSession.access_token)throw new Error(targetSession.error||'Không thể đăng nhập tài khoản đích.');
+  if(targetSession.user?.id&&targetSession.user.id===guestSession.user?.id){
+   throw new Error('Đây vẫn là phiên khách hiện tại, không phải tài khoản UPO đã có.');
+  }
+
+  // Both sessions are verified server-side before any database rows are changed.
+  status.textContent='Đang xác minh hai tài khoản và chuyển dữ liệu...';
+  const migrationResponse=await fetch('/api/auth/guest/migrate',{
+   method:'POST',
+   headers:{'Content-Type':'application/json',Authorization:'Bearer '+targetSession.access_token},
+   body:JSON.stringify({guest_access_token:guestSession.access_token}),cache:'no-store'
+  });
+  const migration=await migrationResponse.json().catch(()=>({}));
+  if(!migrationResponse.ok||!migration.ok)throw new Error(migration.error||'Chưa thể chuyển dữ liệu khách.');
+
+  // Only switch the browser to the permanent account after the server confirms the atomic migration.
+  writePlayerSession({...targetSession,is_guest:false,user:{...(targetSession.user||{}),is_anonymous:false}});
+  $('playerGuestMergePassword').value='';
+  playerGuestEmailVerified=false;
+  renderPlayerAccount();
+  guestCloudSaveReady=false;guestCloudSavePendingSnapshot='';
+  status.textContent='✅ Đã chuyển dữ liệu khách sang tài khoản UPO hiện có. Đang đồng bộ tài khoản đích...';
+  try{await initGuestCloudSave();}catch(cloudError){setGuestCloudSaveStatus('⚠️ Tài khoản đã được chuyển; Cloud Save chưa đồng bộ: '+cloudError.message);}
+  try{await syncServerPlayerRewards(false);await loadServerGifts();}catch(syncError){console.warn('[UPO Guest Migration] Reward refresh:',syncError);}
+  try{window.dispatchEvent(new Event('upo:online-inventory-updated'));}catch{}
+  const summary=migration.migration||{};
+  const cardCount=Number(summary.online_cards)||0;
+  const walletText=summary.wallet_merged?'Ví server đã được cộng gộp':'Ví server chưa có dữ liệu để gộp';
+  $('playerAccountStatus').textContent='✅ Chuyển dữ liệu hoàn tất · '+cardCount+' thẻ Online · '+walletText+'.';
+  status.textContent=migration.already_migrated
+   ?'✅ Dữ liệu này đã được chuyển trước đó. Bạn đã đăng nhập tài khoản UPO đích.'
+   :'✅ Đã gộp dữ liệu khách vào tài khoản UPO. Bản Cloud Save khách cũ vẫn được giữ lại; nếu tài khoản đích đã có Cloud Save riêng thì bản đó vẫn được ưu tiên.';
+ }catch(error){
+  $('playerGuestMergePassword').value='';
+  status.textContent='❌ '+error.message+' · Phiên khách hiện tại vẫn được giữ nếu việc chuyển chưa hoàn tất.';
+ }finally{button.disabled=false;}
+}
 async function playerRefreshCurrentSession(){
  const session=readPlayerSession();
  if(!session?.refresh_token)throw new Error('Phiên khách chưa có refresh token. Hãy tải lại phiên khách rồi thử lại.');
@@ -2463,6 +2525,7 @@ function setupPlayerAccount(){
  $('playerForgotPasswordButton').addEventListener('click',playerRequestPasswordRecovery);
  $('playerPasswordRecoverySubmit').addEventListener('click',playerCompletePasswordRecovery);
  $('playerPasswordRecoveryCancel').addEventListener('click',cancelPlayerPasswordRecovery);
+ $('playerGuestMergeButton').addEventListener('click',playerMigrateGuestToExistingAccount);
  $('playerGuestLinkEmailButton').addEventListener('click',playerStartGuestEmailLink);
  $('playerGuestLinkCheckButton').addEventListener('click',playerCheckGuestEmailVerification);
  $('playerGuestLinkFinishButton').addEventListener('click',playerFinishGuestEmailLink);
