@@ -120,6 +120,7 @@ begin
           and t.source_id = c.source_id
      )
   on conflict (id) do nothing;
+  get diagnostics v_player_cards = row_count;
   update public.player_cards set player_id = p_target_user_id
    where player_id = p_source_user_id
      and not exists (
