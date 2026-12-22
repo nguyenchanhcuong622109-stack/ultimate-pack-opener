@@ -2394,7 +2394,7 @@ async function playerSignup(){
  finally{$('playerSignupButton').disabled=false;}
 }
 async function playerMigrateGuestToExistingAccount(){
- const guestSession=readPlayerSession();
+ let guestSession=readPlayerSession();
  const status=$('playerGuestMergeStatus'),button=$('playerGuestMergeButton');
  const email=$('playerGuestMergeEmail').value.trim().toLowerCase();
  const password=$('playerGuestMergePassword').value;
@@ -2404,9 +2404,19 @@ async function playerMigrateGuestToExistingAccount(){
  if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!password){
   status.textContent='Nhập email và mật khẩu của tài khoản UPO đã có.';return;
  }
- button.disabled=true;status.textContent='Đang xác minh tài khoản UPO hiện có...';
+ button.disabled=true;status.textContent='Đang bảo vệ và đồng bộ Cloud Save của phiên khách...';
  try{
+  // Flush the guest snapshot first so the server can copy the latest cloud save too.
+  await initGuestCloudSave();
+  save();
+  await flushGuestCloudSave();
+  if(!guestCloudSaveReady||guestCloudSavePendingSnapshot){
+   throw new Error('Cloud Save khách chưa đồng bộ xong. Phiên khách vẫn an toàn; hãy thử lại sau khi đồng bộ hoàn tất.');
+  }
+  guestSession=await playerRefreshCurrentSession();
+
   // Authenticate the destination account without replacing the active guest session.
+  status.textContent='Đang xác minh tài khoản UPO hiện có...';
   const loginResponse=await fetch('/api/auth/login',{
    method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({email,password}),cache:'no-store'
