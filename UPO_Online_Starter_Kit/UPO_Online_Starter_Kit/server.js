@@ -1170,7 +1170,7 @@ const server = http.createServer(async (req, res) => {
       if (targetUser.is_anonymous !== false) {
         return json(res, 403, { error: 'Hãy đăng nhập vào tài khoản UPO có sẵn trước khi chuyển dữ liệu khách.' });
       }
-      if (rateLimited(req, 'supabase-guest-migrate-target', 2, 15 * 60_000, targetUser.id)) {
+      if (rateLimited(req, 'supabase-guest-migrate-target-v2', 8, 15 * 60_000, targetUser.id)) {
         return json(res, 429, { error: 'Tài khoản này vừa thực hiện chuyển dữ liệu. Hãy thử lại sau.' });
       }
 
@@ -1185,7 +1185,7 @@ const server = http.createServer(async (req, res) => {
       if (guestUser.is_anonymous !== true || guestUser.id === targetUser.id) {
         return json(res, 403, { error: 'Không thể xác minh đúng cặp tài khoản khách và tài khoản đích.' });
       }
-      if (rateLimited(req, 'supabase-guest-migrate-source', 1, 60 * 60_000, guestUser.id)) {
+      if (rateLimited(req, 'supabase-guest-migrate-source-v2', 5, 15 * 60_000, guestUser.id)) {
         return json(res, 429, { error: 'Phiên khách này đã gửi yêu cầu chuyển dữ liệu gần đây.' });
       }
 
