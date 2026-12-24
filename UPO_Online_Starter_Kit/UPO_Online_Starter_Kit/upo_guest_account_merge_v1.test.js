@@ -22,7 +22,9 @@ test('guest migration route independently verifies source and destination sessio
   assert.match(route, /p_source_user_id: guestUser\.id/);
   assert.match(route, /p_target_user_id: targetUser\.id/);
   assert.doesNotMatch(route, /body\.source_user_id|body\.guest_user_id/);
-  assert.match(route, /rateLimited\(req, 'supabase-guest-migrate/);
+  assert.match(route, /rateLimited\(req, 'supabase-guest-migrate-target-v2', 8, 15 \* 60_000, targetUser\.id\)/);
+  assert.match(route, /rateLimited\(req, 'supabase-guest-migrate-source-v2', 5, 15 \* 60_000, guestUser\.id\)/);
+  assert.match(route, /already_migrated: migration\.already_migrated === true/);
 });
 
 test('migration SQL is one-time, transactional, and callable only by service role', () => {
